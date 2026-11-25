@@ -56,6 +56,8 @@ android {
         alpha {
             // applicationIdSuffix ".beta" // Removed to match exact Firebase package
             versionNameSuffix ""
+            // Library modules (including the vendored bridge) ship debug and release only.
+            matchingFallbacks = ['release']
             manifestPlaceholders.icon_placeholder = "@mipmap/ic_launcher"
             manifestPlaceholders.icon_placeholder_round = "@mipmap/ic_launcher_round"
             debuggable System.getenv("CI") == null
@@ -202,6 +204,9 @@ dependencies {
 
 //  TensorFlow Lite (anime person detector for image-based search)
     implementation 'org.tensorflow:tensorflow-lite:2.16.1'
+
+//  Extension runtime bridge: executes Aniyomi APKs and CloudStream .cs3 plugins out of process
+    implementation project(':bridge-sdk')
 
 //  CloudStream extension runtime (real library + API models used by .cs3 plugins)
     implementation('com.github.recloudstream.cloudstream:library-android:v4.7.0') {

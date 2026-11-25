@@ -101,31 +101,6 @@ class SettingsExtensionsActivity : AppCompatActivity() {
                 arrayListOf(
                     Settings(
                         type = 1,
-                        name = getString(R.string.anime_add_repository),
-                        desc = getString(R.string.anime_add_repository_desc),
-                        icon = R.drawable.ic_github,
-                        onClick = {
-                            val animeRepos =
-                                PrefManager.getVal<Set<String>>(PrefName.AnimeExtensionRepos)
-                            AddRepositoryBottomSheet.newInstance(
-                                MediaType.ANIME,
-                                animeRepos.toList(),
-                                onRepositoryAdded = { input, mediaType ->
-                                    AddRepositoryBottomSheet.addRepo(input, mediaType)
-                                    setExtensionOutput(it.attachView, mediaType)
-                                },
-                                onRepositoryRemoved = { item, mediaType ->
-                                    AddRepositoryBottomSheet.removeRepo(item, mediaType)
-                                    setExtensionOutput(it.attachView, mediaType)
-                                }
-                            ).show(supportFragmentManager, "add_repo")
-                        },
-                        attach = {
-                            setExtensionOutput(it.attachView, MediaType.ANIME)
-                        }
-                    ),
-                    Settings(
-                        type = 1,
                         name = getString(R.string.manga_add_repository),
                         desc = getString(R.string.manga_add_repository_desc),
                         icon = R.drawable.ic_github,
@@ -185,6 +160,20 @@ class SettingsExtensionsActivity : AppCompatActivity() {
                         },
                         attach = {
                             setCloudStreamRepositories(it.attachView)
+                        }
+                    ),
+                    Settings(
+                        type = 1,
+                        name = getString(R.string.extension_runtime),
+                        desc = getString(R.string.extension_runtime_desc),
+                        icon = R.drawable.ic_extension,
+                        isActivity = true,
+                        onClick = {
+                            ContextCompat.startActivity(
+                                context,
+                                Intent(context, ExtensionRuntimeActivity::class.java),
+                                null
+                            )
                         }
                     ),
                     Settings(

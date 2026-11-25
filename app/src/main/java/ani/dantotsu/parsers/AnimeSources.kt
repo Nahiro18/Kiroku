@@ -4,11 +4,9 @@ import ani.dantotsu.Lazier
 import ani.dantotsu.cloudstream.CloudStreamRuntime
 import ani.dantotsu.cloudstream.CloudStreamSourceAdapter
 import ani.dantotsu.lazyList
+import ani.dantotsu.runtime.ExtensionRuntime
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
-import eu.kanade.tachiyomi.extension.anime.model.AnimeExtension
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 
 object AnimeSources : WatchSources() {
     override var list: List<Lazier<BaseParser>> = emptyList()
@@ -17,45 +15,42 @@ object AnimeSources : WatchSources() {
     @Volatile
     var isInitialized = false
 
-    @Volatile
-    private var installedExtensions: List<AnimeExtension.Installed> = emptyList()
-
-    suspend fun init(fromExtensions: StateFlow<List<AnimeExtension.Installed>>) {
+    /**
+     * Builds the anime source list.
+     *
+     * Aniyomi and CloudStream extensions are executed by the Kiroku Extension Runtime, so there
+     * is no installed-extension flow to collect here: the runtime reports changes through
+     * [refresh].
+     */
+    fun init() {
+        if (isInitialized) return
         pinnedAnimeSources =
             PrefManager.getNullableVal<List<String>>(PrefName.AnimeSourcesOrder, null)
                 ?: emptyList()
-
-        // Initialize with the first value from StateFlow
-        val initialExtensions = fromExtensions.first()
-        installedExtensions = initialExtensions
-        list = buildSourceList(initialExtensions)
+        list = buildSourceList()
         isInitialized = true
-
-        // Update as StateFlow emits new values
-        fromExtensions.collect { extensions ->
-            installedExtensions = extensions
-            list = buildSourceList(extensions)
-        }
     }
 
     /**
-     * Rebuilds the source list, for example after a CloudStream plugin was installed,
-     * updated or removed. Aniyomi extensions are preserved as they are.
+     * Rebuilds the source list after a CloudStream plugin or a runtime extension changed.
      */
     fun refresh() {
         if (!isInitialized) return
-        list = buildSourceList(installedExtensions)
+        list = buildSourceList()
     }
 
-    private fun buildSourceList(extensions: List<AnimeExtension.Installed>): List<Lazier<BaseParser>> {
-        val installed = createParsersFromExtensions(extensions)
-        val takenNames = installed.mapTo(mutableSetOf()) { it.name }
+    private fun buildSourceList(): List<Lazier<BaseParser>> {
+        val takenNames = mutableSetOf<String>()
         val cloudStream = createParsersFromCloudStream().map { source ->
             // Keep saved-source lookups unambiguous when both providers ship the same name.
             if (takenNames.add(source.name)) source
             else Lazier(source.factory, "${source.name} (CloudStream)")
         }
-        return installed + cloudStream + Lazier({ OfflineAnimeParser() }, "Downloaded")
+        val runtime = createParsersFromRuntime().map { source ->
+            if (takenNames.add(source.name)) source
+            else Lazier(source.factory, "${source.name} (Runtime)")
+        }
+        return cloudStream + runtime + Lazier({ OfflineAnimeParser() }, "Downloaded")
     }
 
     fun performReorderAnimeSources() {
@@ -67,18 +62,18 @@ object AnimeSources : WatchSources() {
         )
     }
 
-    private fun createParsersFromExtensions(extensions: List<AnimeExtension.Installed>): List<Lazier<BaseParser>> {
-        return extensions.map { extension ->
-            val name = extension.name
-            Lazier({ DynamicAnimeParser(extension) }, name)
-        }
-    }
-
     private fun createParsersFromCloudStream(): List<Lazier<BaseParser>> {
         return CloudStreamRuntime.providers.value.map { provider ->
             Lazier({ CloudStreamSourceAdapter(provider) }, provider.name)
         }
     }
+
+    /**
+     * Extensions executed by the Kiroku Extension Runtime. The runtime keeps the packages, so
+     * this only reads its current extension list.
+     */
+    private fun createParsersFromRuntime(): List<Lazier<BaseParser>> =
+        if (!ExtensionRuntime.isEnabled) emptyList() else ExtensionRuntime.parsers()
 
     private fun sortPinnedAnimeSources(
         sources: List<Lazier<BaseParser>>,

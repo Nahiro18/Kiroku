@@ -33,7 +33,6 @@ import ani.dantotsu.openSettings
 import ani.dantotsu.others.LanguageMapper
 import ani.dantotsu.others.webview.CookieCatcher
 import ani.dantotsu.parsers.AnimeSources
-import ani.dantotsu.parsers.DynamicAnimeParser
 import ani.dantotsu.parsers.OfflineAnimeParser
 import ani.dantotsu.parsers.WatchSources
 import ani.dantotsu.px
@@ -155,32 +154,10 @@ class AnimeWatchAdapter(
             fragment.loadEpisodes(real, false)
         }
 
-        binding.mediaSourceLanguage.setOnItemClickListener { _, _, i, _ ->
-            // Check if 'extension' and 'selected' properties exist and are accessible
-            (watchSources[source] as? DynamicAnimeParser)?.let { ext ->
-                ext.sourceLanguage = i
-                fragment.onLangChange(i)
-                fragment.onSourceChange(media.selected!!.sourceIndex).apply {
-                    binding.mediaSourceTitle.text = showUserText
-                    showUserTextListener =
-                        { MainScope().launch { binding.mediaSourceTitle.text = it } }
-                    changing = true
-                    binding.animeSourceDubbed.isChecked = selectDub
-                    changing = false
-                    binding.animeSourceDubbedCont.isVisible = isDubAvailableSeparately()
-                    setLanguageList(i, source)
-                }
-                subscribeButton(false)
-                fragment.loadEpisodes(media.selected!!.sourceIndex, true)
-            } ?: run { }
-        }
+        // Runtime extensions expose a single language, so there is no per-source picker.
 
-        // Settings
-        binding.mediaSourceSettings.setOnClickListener {
-            (watchSources[source] as? DynamicAnimeParser)?.let { ext ->
-                fragment.openSettings(ext.extension)
-            }
-        }
+        // Runtime extensions do not expose a settings screen.
+        binding.mediaSourceSettings.isVisible = false
 
         // Icons
 
@@ -263,32 +240,6 @@ class AnimeWatchAdapter(
                     style = 2
                     layoutText.setText(R.string.compact)
                     run = true
-                }
-                mediaWebviewContainer.setOnClickListener {
-                    if (!WebViewUtil.supportsWebView(fragment.requireContext())) {
-                        toast(R.string.webview_not_installed)
-                    }
-                    // Start CookieCatcher activity
-                    if (watchSources.names.isNotEmpty() && source in 0 until watchSources.names.size) {
-                        val sourceAHH = watchSources[source] as? DynamicAnimeParser
-                        val sourceHttp =
-                            sourceAHH?.extension?.sources?.firstOrNull() as? AnimeHttpSource
-                        val url = sourceHttp?.baseUrl
-                        url?.let {
-                            refresh = true
-                            val headersMap = try {
-                                sourceHttp.headers.toMultimap()
-                                    .mapValues { it.value.getOrNull(0) ?: "" }
-                            } catch (e: Exception) {
-                                emptyMap()
-                            }
-                            val intent =
-                                Intent(fragment.requireContext(), CookieCatcher::class.java)
-                                    .putExtra("url", url)
-                                    .putExtra("headers", headersMap as HashMap<String, String>)
-                            startActivity(fragment.requireContext(), intent, null)
-                        }
-                    }
                 }
                 resetProgress.setOnClickListener {
                     fragment.requireContext().customAlertDialog().apply {
@@ -544,33 +495,8 @@ class AnimeWatchAdapter(
     }
 
     private fun setLanguageList(lang: Int, source: Int) {
-        val binding = _binding
-        if (watchSources is AnimeSources) {
-            val parser = watchSources[source] as? DynamicAnimeParser
-            if (parser != null) {
-                (watchSources[source] as? DynamicAnimeParser)?.let { ext ->
-                    ext.sourceLanguage = lang
-                }
-                try {
-                    binding?.mediaSourceLanguage?.setText(parser.extension.sources[lang].lang)
-                } catch (e: IndexOutOfBoundsException) {
-                    binding?.mediaSourceLanguage?.setText(
-                        parser.extension.sources.firstOrNull()?.lang ?: "Unknown"
-                    )
-                }
-                val adapter = ArrayAdapter(
-                    fragment.requireContext(),
-                    R.layout.item_dropdown,
-                    parser.extension.sources.map { LanguageMapper.getLanguageName(it.lang) }
-                )
-                val items = adapter.count
-
-                binding?.mediaSourceLanguageContainer?.visibility =
-                    if (items > 1) View.VISIBLE else View.GONE
-                binding?.mediaSourceLanguage?.setAdapter(adapter)
-
-            }
-        }
+        // Runtime and CloudStream sources expose a single language, so there is no picker.
+        _binding?.mediaSourceLanguageContainer?.visibility = View.GONE
     }
 
     override fun getItemCount(): Int = 1

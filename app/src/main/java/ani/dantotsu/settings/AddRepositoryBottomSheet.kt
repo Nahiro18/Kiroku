@@ -21,7 +21,6 @@ import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.util.customAlertDialog
 import com.xwray.groupie.GroupieAdapter
 import com.xwray.groupie.viewbinding.BindableItem
-import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
 import eu.kanade.tachiyomi.extension.manga.MangaExtensionManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -210,15 +209,8 @@ class AddRepositoryBottomSheet : BottomSheetDialogFragment() {
             } else input
 
             when (mediaType) {
-                MediaType.ANIME -> {
-                    val anime =
-                        PrefManager.getVal<Set<String>>(PrefName.AnimeExtensionRepos)
-                            .plus(validLink)
-                    PrefManager.setVal(PrefName.AnimeExtensionRepos, anime)
-                    CoroutineScope(Dispatchers.IO).launch {
-                        Injekt.get<AnimeExtensionManager>().findAvailableExtensions()
-                    }
-                }
+                // Aniyomi repositories are managed by the Kiroku Extension Runtime.
+                MediaType.ANIME -> Unit
 
                 MediaType.MANGA -> {
                     val manga =
@@ -244,15 +236,8 @@ class AddRepositoryBottomSheet : BottomSheetDialogFragment() {
 
         fun removeRepo(input: String, mediaType: MediaType) {
             when (mediaType) {
-                MediaType.ANIME -> {
-                    val anime =
-                        PrefManager.getVal<Set<String>>(PrefName.AnimeExtensionRepos)
-                            .minus(input)
-                    PrefManager.setVal(PrefName.AnimeExtensionRepos, anime)
-                    CoroutineScope(Dispatchers.IO).launch {
-                        Injekt.get<AnimeExtensionManager>().findAvailableExtensions()
-                    }
-                }
+                // Aniyomi repositories are managed by the Kiroku Extension Runtime.
+                MediaType.ANIME -> Unit
 
                 MediaType.MANGA -> {
                     val manga =

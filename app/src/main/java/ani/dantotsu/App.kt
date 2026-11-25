@@ -21,6 +21,7 @@ import ani.dantotsu.parsers.AnimeSources
 import ani.dantotsu.parsers.MangaSources
 import ani.dantotsu.parsers.NovelSources
 import ani.dantotsu.parsers.novel.NovelExtensionManager
+import ani.dantotsu.runtime.ExtensionRuntime
 import ani.dantotsu.settings.SettingsActivity
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
@@ -28,7 +29,6 @@ import ani.dantotsu.util.FinalExceptionHandler
 import ani.dantotsu.util.Logger
 import com.google.android.material.color.DynamicColors
 import eu.kanade.tachiyomi.data.notification.Notifications
-import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
 import eu.kanade.tachiyomi.extension.manga.MangaExtensionManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,7 +45,6 @@ import uy.kohesive.injekt.api.get
 
 @SuppressLint("StaticFieldLeak")
 class App : Application() {
-    private lateinit var animeExtensionManager: AnimeExtensionManager
     private lateinit var mangaExtensionManager: MangaExtensionManager
     private lateinit var novelExtensionManager: NovelExtensionManager
     private lateinit var lnReaderPluginManager: ani.dantotsu.parsers.novel.lnreader.LnReaderPluginManager
@@ -112,10 +111,9 @@ class App : Application() {
         }
 
         applicationScope.launch {
-            animeExtensionManager = Injekt.get()
-            animeExtensionManager.findAvailableExtensions()
-            Logger.log("Anime Extensions: ${animeExtensionManager.installedExtensionsFlow.first().map { it.name }}")
-            AnimeSources.init(animeExtensionManager.installedExtensionsFlow)
+            // Anime extensions (Aniyomi and CloudStream) are executed by the Kiroku Extension
+            // Runtime in its own process; the app only keeps the resulting sources.
+            AnimeSources.init()
         }
         applicationScope.launch {
             // CloudStream plugins are loaded from private storage, independently of the
@@ -124,6 +122,12 @@ class App : Application() {
             CloudStreamRuntime.onProvidersChanged = { AnimeSources.refresh() }
             CloudStreamRuntime.reload()
             CloudStreamRepositoryManager.refresh()
+        }
+        applicationScope.launch {
+            // Extensions of the Kiroku Extension Runtime execute in their own process. The runtime
+            // is optional: without its APK installed the built-in sources keep working.
+            ExtensionRuntime.onExtensionsChanged = { AnimeSources.refresh() }
+            if (ExtensionRuntime.isEnabled) ExtensionRuntime.connect()
         }
         applicationScope.launch {
             mangaExtensionManager = Injekt.get()

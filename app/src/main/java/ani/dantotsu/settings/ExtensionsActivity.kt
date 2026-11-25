@@ -70,17 +70,15 @@ class ExtensionsActivity : AppCompatActivity() {
         viewPager.offscreenPageLimit = 1
 
         viewPager.adapter = object : FragmentStateAdapter(this) {
-            override fun getItemCount(): Int = 6
+            override fun getItemCount(): Int = 4
 
             override fun createFragment(position: Int): Fragment {
                 return when (position) {
-                    0 -> UnifiedAnimeExtensionsFragment.newInstance(installed = true)
-                    1 -> UnifiedAnimeExtensionsFragment.newInstance(installed = false)
-                    2 -> InstalledMangaExtensionsFragment()
-                    3 -> MangaExtensionsFragment()
-                    4 -> InstalledNovelExtensionsFragment()
-                    5 -> NovelExtensionsFragment()
-                    else -> AnimeExtensionsFragment()
+                    0 -> InstalledMangaExtensionsFragment()
+                    1 -> MangaExtensionsFragment()
+                    2 -> InstalledNovelExtensionsFragment()
+                    3 -> NovelExtensionsFragment()
+                    else -> MangaExtensionsFragment()
                 }
             }
 
@@ -101,9 +99,6 @@ class ExtensionsActivity : AppCompatActivity() {
                         height = ViewGroup.LayoutParams.MATCH_PARENT
                     }
 
-                    if (tab.text?.contains("Anime") == true) {
-                        generateRepositoryButton(MediaType.ANIME)
-                    }
                     if (tab.text?.contains("Manga") == true) {
                         generateRepositoryButton(MediaType.MANGA)
                     }
@@ -130,12 +125,10 @@ class ExtensionsActivity : AppCompatActivity() {
 
         TabLayoutMediator(tabLayout, viewPager) { tab, position ->
             tab.text = when (position) {
-                0 -> "Installed Anime"
-                1 -> "Available Anime"
-                2 -> "Installed Manga"
-                3 -> "Available Manga"
-                4 -> "Installed Novels"
-                5 -> "Available Novels"
+                0 -> "Installed Manga"
+                1 -> "Available Manga"
+                2 -> "Installed Novels"
+                3 -> "Available Novels"
                 else -> null
             }
         }.attach()
@@ -191,32 +184,13 @@ class ExtensionsActivity : AppCompatActivity() {
 
     private fun generateRepositoryButton(type: MediaType) {
         binding.openSettingsButton.setOnClickListener {
-            if (type == MediaType.ANIME) {
-                // Aniyomi and CloudStream keep completely separate repository lists.
-                customAlertDialog().apply {
-                    setTitle("Repositories")
-                    singleChoiceItems(
-                        arrayOf("Aniyomi repositories", "CloudStream repositories"),
-                        -1
-                    ) { which ->
-                        if (which == 1) {
-                            CloudStreamRepositoryBottomSheet()
-                                .show(supportFragmentManager, "cloudstream_repo")
-                        } else {
-                            showAniyomiRepositories(type)
-                        }
-                    }
-                    show()
-                }
-            } else {
-                showAniyomiRepositories(type)
-            }
+            showAniyomiRepositories(type)
         }
     }
 
     private fun showAniyomiRepositories(type: MediaType) {
         val repos: Set<String> = when (type) {
-            MediaType.ANIME -> PrefManager.getVal(PrefName.AnimeExtensionRepos)
+            MediaType.ANIME -> emptySet()
             MediaType.MANGA -> PrefManager.getVal(PrefName.MangaExtensionRepos)
             MediaType.NOVEL -> PrefManager.getVal(PrefName.NovelExtensionRepos)
         }

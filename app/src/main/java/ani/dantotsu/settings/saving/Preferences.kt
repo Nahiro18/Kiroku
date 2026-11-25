@@ -41,6 +41,7 @@ enum class PrefName(val data: Pref) {
     MangaExtensionRepos(Pref(Location.General, Set::class, setOf<String>())),
     NovelExtensionRepos(Pref(Location.General, Set::class, setOf<String>())),
     CloudStreamExtensionRepos(Pref(Location.General, Set::class, setOf<String>())),
+    ExtensionRuntimeEnabled(Pref(Location.General, Boolean::class, true)),
     AnimeSourcesOrder(Pref(Location.General, List::class, listOf<String>())),
     CloudStreamSourcesOrder(Pref(Location.General, List::class, listOf<String>())),
     MangaSourcesOrder(Pref(Location.General, List::class, listOf<String>())),

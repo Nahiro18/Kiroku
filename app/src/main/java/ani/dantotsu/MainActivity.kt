@@ -415,11 +415,21 @@ class MainActivity : AppCompatActivity() {
         val uri: Uri? = intent.data
         try {
             if (uri == null) throw Exception("Uri is null")
-            if ((uri.scheme == "tachiyomi" || uri.scheme == "aniyomi" || uri.scheme == "novelyomi") && uri.host == "add-repo") {
+            if (uri.scheme == "aniyomi" && uri.host == "add-repo") {
+                // Aniyomi repositories live in the extension runtime, not in the app.
+                toast("Manage Aniyomi repositories in the extension runtime")
+                ContextCompat.startActivity(
+                    this,
+                    Intent(this, ani.dantotsu.settings.ExtensionRuntimeActivity::class.java),
+                    null
+                )
+                return
+            }
+
+            if ((uri.scheme == "tachiyomi" || uri.scheme == "novelyomi") && uri.host == "add-repo") {
                 val url = uri.getQueryParameter("url") ?: throw Exception("No url for repo import")
                 val (prefName, name) = when (uri.scheme) {
                     "tachiyomi" -> PrefName.MangaExtensionRepos to "Manga"
-                    "aniyomi" -> PrefName.AnimeExtensionRepos to "Anime"
                     "novelyomi" -> PrefName.NovelExtensionRepos to "Novel"
                     else -> throw Exception("Invalid scheme")
                 }

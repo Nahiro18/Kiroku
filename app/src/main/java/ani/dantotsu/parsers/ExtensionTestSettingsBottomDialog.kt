@@ -11,7 +11,6 @@ import ani.dantotsu.BottomSheetDialogFragment
 import ani.dantotsu.databinding.BottomSheetExtensionTestSettingsBinding
 import ani.dantotsu.parsers.novel.NovelExtensionManager
 import com.xwray.groupie.GroupieAdapter
-import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
 import eu.kanade.tachiyomi.extension.manga.MangaExtensionManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -20,7 +19,6 @@ class ExtensionTestSettingsBottomDialog : BottomSheetDialogFragment() {
     private var _binding: BottomSheetExtensionTestSettingsBinding? = null
     private val binding get() = _binding!!
     private val adapter: GroupieAdapter = GroupieAdapter()
-    private val animeExtension: AnimeExtensionManager = Injekt.get()
     private val mangaExtensions: MangaExtensionManager = Injekt.get()
     private val novelExtensions: NovelExtensionManager = Injekt.get()
 
@@ -44,12 +42,13 @@ class ExtensionTestSettingsBottomDialog : BottomSheetDialogFragment() {
         binding.searchViewText.addTextChangedListener {
             searchQuery = it.toString()
         }
+        // Aniyomi anime extensions are executed by the extension runtime and are tested there.
+        binding.animeRadioButton.visibility = View.GONE
         binding.extensionTypeRadioGroup.check(
             when (extensionType) {
-                "anime" -> binding.animeRadioButton.id
                 "manga" -> binding.mangaRadioButton.id
                 "novel" -> binding.novelsRadioButton.id
-                else -> binding.animeRadioButton.id
+                else -> binding.mangaRadioButton.id
             }
         )
         binding.testTypeRadioGroup.check(
@@ -60,13 +59,6 @@ class ExtensionTestSettingsBottomDialog : BottomSheetDialogFragment() {
                 else -> binding.pingRadioButton.id
             }
         )
-        binding.animeRadioButton.setOnCheckedChangeListener { _, b ->
-            if (b) {
-                extensionType = "anime"
-                extensionsToTest.clear()
-                setupAdapter()
-            }
-        }
         binding.mangaRadioButton.setOnCheckedChangeListener { _, b ->
             if (b) {
                 extensionType = "manga"
@@ -111,7 +103,6 @@ class ExtensionTestSettingsBottomDialog : BottomSheetDialogFragment() {
 
     private fun setupAdapter() {
         val namesAndUrls: Map<String, Drawable?> = when (extensionType) {
-            "anime" -> animeExtension.installedExtensionsFlow.value.associate { it.name to it.icon }
             "manga" -> mangaExtensions.installedExtensionsFlow.value.associate { it.name to it.icon }
             "novel" -> novelExtensions.installedExtensionsFlow.value.associate { it.name to it.icon }
             else -> emptyMap()
@@ -136,7 +127,7 @@ class ExtensionTestSettingsBottomDialog : BottomSheetDialogFragment() {
             return ExtensionTestSettingsBottomDialog()
         }
 
-        var extensionType = "anime"
+        var extensionType = "manga"
         var testType = "basic"
         var searchQuery = "Chainsaw Man"
         var extensionsToTest: MutableList<String> = mutableListOf()
