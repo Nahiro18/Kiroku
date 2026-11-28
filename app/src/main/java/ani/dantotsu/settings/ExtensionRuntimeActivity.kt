@@ -43,14 +43,14 @@ import androidx.lifecycle.lifecycleScope
 import ani.dantotsu.initActivity
 import ani.dantotsu.runtime.ExtensionRuntime
 import ani.dantotsu.themes.ThemeManager
-import io.kiroku.runtime.ipc.BackendType
-import io.kiroku.runtime.ipc.RuntimeState
+import io.chibi.bridge.models.RuntimeState
+import io.chibi.bridge.models.Source
 import kotlinx.coroutines.launch
 
 /**
- * Manages the Kiroku Extension Runtime: connection state, repositories and the extensions that
- * are installed in (or offered by) the Runtime Host app. Extension code never runs here; this
- * screen only drives the bridge SDK.
+ * Manages the Chibi Extension Runtime: connection state, repositories and the sources that are
+ * installed in (or offered by) the runtime host app. Extension code never runs here; this screen
+ * only drives the bridge SDK.
  */
 class ExtensionRuntimeActivity : AppCompatActivity() {
 
@@ -74,7 +74,8 @@ private fun ExtensionRuntimeScreen(onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val status by ExtensionRuntime.status.collectAsState()
-    val extensions by ExtensionRuntime.extensions.collectAsState()
+    val backend by ExtensionRuntime.backend.collectAsState()
+    val sources by ExtensionRuntime.sources.collectAsState()
     val repositories by ExtensionRuntime.repositories.collectAsState()
     val catalogue by ExtensionRuntime.available.collectAsState()
     val busy by ExtensionRuntime.busy.collectAsState()
@@ -84,11 +85,11 @@ private fun ExtensionRuntimeScreen(onClose: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var showAddRepository by remember { mutableStateOf(false) }
 
-    val installedIds = remember(extensions) { extensions.map { it.id }.toSet() }
+    val installedIds = remember(sources) { sources.map { it.id }.toSet() }
     val filteredCatalogue = catalogue.filter { entry ->
         query.isBlank() ||
             entry.name.contains(query, ignoreCase = true) ||
-            entry.id.contains(query, ignoreCase = true)
+            entry.lang.contains(query, ignoreCase = true)
     }
 
     Scaffold { padding ->
@@ -115,13 +116,20 @@ private fun ExtensionRuntimeScreen(onClose: () -> Unit) {
 
             Text(stateLabel(status.state), style = MaterialTheme.typography.titleSmall)
             Text(
-                text = status.info?.let {
-                    "Runtime ${it.runtimeVersion} • protocol ${it.protocolVersion}"
-                } ?: "Extensions run in the Runtime Host app. Install it to enable them here.",
+                text = status.host?.let {
+                    "Runtime ${it.hostVersionName} • protocol ${it.bridgeProtocol}"
+                } ?: "Extensions run in the runtime host app. Install it to enable them here.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            status.message?.let {
+            status.error?.message?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall)
+            }
+            backend?.let {
+                Text(
+                    text = "${it.installedCount} installed • ${it.availableCount} available" +
+                        (it.message?.let { detail -> " • $detail" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
             message?.let {
                 Text(
@@ -143,21 +151,20 @@ private fun ExtensionRuntimeScreen(onClose: () -> Unit) {
                         }
                     },
                 ) {
-                    Text(if (status.isConnected) "Refresh" else "Connect")
+                    Text(if (status.state == RuntimeState.READY) "Refresh" else "Connect")
                 }
 
                 OutlinedButton(
                     onClick = {
                         val launch = context.packageManager
-                            .getLaunchIntentForPackage(ExtensionRuntime.RUNTIME_PACKAGE)
+                            .getLaunchIntentForPackage(ExtensionRuntime.HOST_PACKAGE)
                         val intent = launch
                             ?: Intent(Intent.ACTION_VIEW, Uri.parse(ExtensionRuntime.RUNTIME_RELEASES_URL))
                         runCatching { context.startActivity(intent) }
                     },
                 ) {
                     Text(
-                        if (status.state == RuntimeState.NOT_INSTALLED) "Get runtime"
-                        else "Open runtime"
+                        if (ExtensionRuntime.isHostInstalled()) "Open runtime" else "Get runtime"
                     )
                 }
             }
@@ -169,7 +176,7 @@ private fun ExtensionRuntimeScreen(onClose: () -> Unit) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Use runtime sources", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        "Runtime extensions appear next to the built-in anime sources.",
+                        "Runtime sources appear next to the built-in anime sources.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -194,7 +201,7 @@ private fun ExtensionRuntimeScreen(onClose: () -> Unit) {
                 if (repositories.isEmpty()) {
                     item { EmptyRow("No repository is configured in the runtime.") }
                 }
-                items(repositories, key = { "repo-${it.id}" }) { repository ->
+                items(repositories, key = { "repo-${it.url}" }) { repository ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -202,54 +209,45 @@ private fun ExtensionRuntimeScreen(onClose: () -> Unit) {
                             .padding(vertical = 4.dp),
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(repository.name, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                repository.name ?: repository.url,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
                             Text(
                                 text = repository.url,
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 1,
                             )
                         }
-                        if (!repository.isBuiltIn) {
-                            TextButton(
-                                enabled = !busy,
-                                onClick = {
-                                    scope.launch { ExtensionRuntime.removeRepository(repository.id) }
-                                },
-                            ) { Text("Remove") }
-                        }
+                        TextButton(
+                            enabled = !busy,
+                            onClick = {
+                                scope.launch { ExtensionRuntime.removeRepository(repository.url) }
+                            },
+                        ) { Text("Remove") }
                     }
                     HorizontalDivider()
                 }
 
                 item {
                     SectionHeader(
-                        title = "Installed (${extensions.size})",
+                        title = "Installed sources (${sources.size})",
                         actionLabel = "Rescan",
                         enabled = !busy,
-                        onAction = { scope.launch { ExtensionRuntime.reloadExtensions() } },
+                        onAction = { scope.launch { ExtensionRuntime.reloadSources() } },
                     )
                 }
-                if (extensions.isEmpty()) {
-                    item { EmptyRow("No extension is installed in the runtime.") }
+                if (sources.isEmpty()) {
+                    item { EmptyRow("No source is installed in the runtime.") }
                 }
-                items(extensions, key = { "installed-${it.id}" }) { extension ->
-                    ExtensionRow(
-                        title = extension.metadata.name,
-                        subtitle = buildString {
-                            append(extension.metadata.versionName)
-                            extension.metadata.language?.takeIf { it.isNotBlank() }?.let {
-                                append(" • ").append(it)
-                            }
-                            append(" • ").append(extension.backend.name.lowercase())
-                            append(" • ").append(extension.sources.size).append(" source(s)")
-                        },
+                items(sources, key = { "installed-${it.id}" }) { source ->
+                    SourceRow(
+                        source = source,
                         actionLabel = "Remove",
                         enabled = !busy,
-                        onAction = {
-                            scope.launch { ExtensionRuntime.uninstallExtension(extension.id) }
-                        },
-                        extraLabel = if (extension.isUpdateAvailable) "Update" else null,
-                        onExtra = { scope.launch { ExtensionRuntime.updateExtension(extension.id) } },
+                        onAction = { scope.launch { ExtensionRuntime.uninstallSource(source) } },
+                        extraLabel = if (source.hasUpdate) "Update" else null,
+                        onExtra = { scope.launch { ExtensionRuntime.updateSource(source) } },
                     )
                 }
 
@@ -273,26 +271,17 @@ private fun ExtensionRuntimeScreen(onClose: () -> Unit) {
                 if (filteredCatalogue.isEmpty()) {
                     item {
                         EmptyRow(
-                            if (catalogue.isEmpty()) "Load the catalogue to install extensions."
-                            else "No extension matches the filter."
+                            if (catalogue.isEmpty()) "Load the catalogue to install sources."
+                            else "No source matches the filter."
                         )
                     }
                 }
-                items(filteredCatalogue, key = { "available-${it.repositoryId}-${it.id}" }) { entry ->
-                    ExtensionRow(
-                        title = entry.name,
-                        subtitle = buildString {
-                            append(entry.versionName)
-                            entry.language?.takeIf { it.isNotBlank() }?.let {
-                                append(" • ").append(it)
-                            }
-                            append(" • ").append(entry.backend.name.lowercase())
-                        },
-                        actionLabel = if (installedIds.contains(entry.id)) "Reinstall" else "Install",
+                items(filteredCatalogue, key = { "available-${it.id}" }) { source ->
+                    SourceRow(
+                        source = source,
+                        actionLabel = if (installedIds.contains(source.id)) "Reinstall" else "Install",
                         enabled = !busy,
-                        onAction = {
-                            scope.launch { ExtensionRuntime.installExtension(entry.id) }
-                        },
+                        onAction = { scope.launch { ExtensionRuntime.installSource(source) } },
                     )
                 }
             }
@@ -302,9 +291,9 @@ private fun ExtensionRuntimeScreen(onClose: () -> Unit) {
     if (showAddRepository) {
         AddRepositoryDialog(
             onDismiss = { showAddRepository = false },
-            onAdd = { url, backend ->
+            onAdd = { url ->
                 showAddRepository = false
-                scope.launch { ExtensionRuntime.addRepository(url, backend) }
+                scope.launch { ExtensionRuntime.addRepository(url) }
             },
         )
     }
@@ -313,10 +302,9 @@ private fun ExtensionRuntimeScreen(onClose: () -> Unit) {
 @Composable
 private fun AddRepositoryDialog(
     onDismiss: () -> Unit,
-    onAdd: (String, BackendType) -> Unit,
+    onAdd: (String) -> Unit,
 ) {
     var url by remember { mutableStateOf("") }
-    var backend by remember { mutableStateOf(BackendType.ANIYOMI) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -324,7 +312,7 @@ private fun AddRepositoryDialog(
         text = {
             Column {
                 Text(
-                    "Aniyomi index URL, or a CloudStream owner/repo shorthand.",
+                    "Aniyomi repository index URL.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 OutlinedTextField(
@@ -334,28 +322,12 @@ private fun AddRepositoryDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "Backend: ${backend.name.lowercase()}",
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        onClick = {
-                            backend = if (backend == BackendType.ANIYOMI) {
-                                BackendType.CLOUDSTREAM
-                            } else {
-                                BackendType.ANIYOMI
-                            }
-                        },
-                    ) { Text("Switch") }
-                }
             }
         },
         confirmButton = {
             TextButton(
                 enabled = url.isNotBlank(),
-                onClick = { onAdd(url.trim(), backend) },
+                onClick = { onAdd(url.trim()) },
             ) { Text("Add") }
         },
         dismissButton = {
@@ -390,9 +362,8 @@ private fun SectionHeader(
 }
 
 @Composable
-private fun ExtensionRow(
-    title: String,
-    subtitle: String,
+private fun SourceRow(
+    source: Source,
     actionLabel: String,
     enabled: Boolean,
     onAction: () -> Unit,
@@ -406,8 +377,15 @@ private fun ExtensionRow(
             .padding(vertical = 4.dp),
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall)
+            Text(source.name, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = buildString {
+                    append(source.version)
+                    source.lang.takeIf { it.isNotBlank() }?.let { append(" • ").append(it) }
+                    source.repo?.takeIf { it.isNotBlank() }?.let { append(" • ").append(it) }
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
         if (extraLabel != null && onExtra != null) {
             TextButton(enabled = enabled, onClick = onExtra) { Text(extraLabel) }
@@ -427,11 +405,11 @@ private fun EmptyRow(text: String) {
 }
 
 private fun stateLabel(state: RuntimeState): String = when (state) {
-    RuntimeState.IDLE -> "Not connected"
+    RuntimeState.UNKNOWN -> "Not connected"
     RuntimeState.NOT_INSTALLED -> "Runtime host not installed"
-    RuntimeState.INCOMPATIBLE -> "Runtime version incompatible"
-    RuntimeState.CONNECTING -> "Connecting…"
-    RuntimeState.CONNECTED -> "Connected"
-    RuntimeState.DISCONNECTED -> "Disconnected"
-    RuntimeState.FAILED -> "Runtime unavailable"
+    RuntimeState.INSTALLING -> "Installing the runtime host…"
+    RuntimeState.INSTALLED -> "Runtime host found"
+    RuntimeState.LOADING -> "Loading extensions…"
+    RuntimeState.READY -> "Connected"
+    RuntimeState.ERROR -> "Runtime unavailable"
 }

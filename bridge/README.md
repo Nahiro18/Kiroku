@@ -1,25 +1,20 @@
-# KirokuExtensionRuntimeBridge (vendored SDK)
+# ChibiExtensionRuntimeBridge (vendored client)
 
-These two modules are a copy of the client half of
-[rho0908A/KirokuExtensionRuntimeBridge](https://github.com/rho0908A/KirokuExtensionRuntimeBridge):
+Source of `bridge-models`, `bridge-api`, `runtime-loader` and `bridge-sdk`, copied verbatim from
+[saizenasato/ChibiExtensionRuntimeBridge](https://github.com/saizenasato/ChibiExtensionRuntimeBridge)
+(GPL-3.0, see `LICENSE` and `NOTICE`).
 
-| Module | Contents |
-| --- | --- |
-| `bridge-ipc` | AIDL contract, protocol constants and the unified extension models |
-| `bridge-sdk` | `KirokuRuntimeBridge`: connect, list/install extensions, search, details, episodes, streams, events |
+Only the modules the client needs are vendored. The runtime host APK itself
+(`io.chibi.runtimehost`), the extension backends and the JavaScript/runtime-host modules are *not*
+part of this app: they are installed on the device as a separate APK
+(<https://github.com/saizenasato/ChibiExtensionRuntimeBridge/releases/latest>) and extension code
+runs only inside that process.
 
-They are vendored instead of pulled in as a composite build so the app builds with its own
-Android Gradle Plugin and Kotlin versions, and so CI needs no extra checkout or AAR artifacts.
+Changes from upstream:
 
-Only the build files differ from upstream: they use Kiroku's plugin declaration style, compile
-against `compileSdk 36`, drop the publishing configuration, and replace the placeholder
-`consumer-rules.pro` files with real keep rules. `src/` is unchanged and can be refreshed with:
-
-```bash
-git clone https://github.com/rho0908A/KirokuExtensionRuntimeBridge.git /tmp/bridge
-cp -r /tmp/bridge/bridge-ipc/src bridge/bridge-ipc/
-cp -r /tmp/bridge/bridge-sdk/src bridge/bridge-sdk/
-```
-
-The extension runtime itself is a separate APK (`io.kiroku.runtime.host`). Kiroku only links the
-SDK; it never loads extension code in its own process.
+* `*.gradle.kts` build files are replaced with Groovy build files matching Kiroku's plugin style
+  (`compileSdk 36`, `minSdk 26`, JVM 17), and `bridge-models` is an Android library instead of a
+  JVM module;
+* versions are aligned with the ones Kiroku already resolves (`kotlinx-serialization-json` 1.11.0,
+  `kotlinx-coroutines` 1.10.2, `androidx.core:core-ktx` 1.13.1);
+* sources (`src/`) are untouched.

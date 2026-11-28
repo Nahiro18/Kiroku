@@ -209,7 +209,7 @@ class AddRepositoryBottomSheet : BottomSheetDialogFragment() {
             } else input
 
             when (mediaType) {
-                // Aniyomi repositories are managed by the Kiroku Extension Runtime.
+                // Aniyomi repositories are managed by the extension runtime host.
                 MediaType.ANIME -> Unit
 
                 MediaType.MANGA -> {
@@ -236,7 +236,7 @@ class AddRepositoryBottomSheet : BottomSheetDialogFragment() {
 
         fun removeRepo(input: String, mediaType: MediaType) {
             when (mediaType) {
-                // Aniyomi repositories are managed by the Kiroku Extension Runtime.
+                // Aniyomi repositories are managed by the extension runtime host.
                 MediaType.ANIME -> Unit
 
                 MediaType.MANGA -> {

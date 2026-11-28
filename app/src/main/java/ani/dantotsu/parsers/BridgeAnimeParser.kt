@@ -7,43 +7,33 @@ import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video as AniyomiVideo
-import io.kiroku.runtime.bridge.errors.ExtensionBridgeException
-import io.kiroku.runtime.ipc.Anime
-import io.kiroku.runtime.ipc.Episode as RuntimeEpisode
-import io.kiroku.runtime.ipc.Extension
-import io.kiroku.runtime.ipc.ExtensionSourceInfo
-import io.kiroku.runtime.ipc.StreamSource
+import io.chibi.bridge.models.Episode as RuntimeEpisode
+import io.chibi.bridge.models.Media
+import io.chibi.bridge.models.Source
+import io.chibi.bridge.models.Video as RuntimeVideo
 import kotlinx.coroutines.CancellationException
 import okhttp3.Headers
 
 /**
- * Exposes one source of an extension executed by the Kiroku Extension Runtime as a Kiroku
- * [AnimeParser], so runtime extensions behave like every other anime source.
+ * Exposes a source installed in the Chibi Extension Runtime as a Kiroku [AnimeParser], so runtime
+ * extensions behave like every other anime source.
  *
- * The runtime owns the extension code and its network stack; this class only translates Kiroku
+ * The runtime host owns the extension code and its network stack; this class only translates Kiroku
  * models to the bridge protocol and back.
  */
-class BridgeAnimeParser(
-    private val extension: Extension,
-    private val source: ExtensionSourceInfo,
-) : AnimeParser() {
+class BridgeAnimeParser(private val source: Source) : AnimeParser() {
 
-    private val extensionId: String = extension.id
-    private val sourceId: String? = source.id.ifBlank { null }
+    private val sourceId: String = source.id
 
-    override val name: String = source.name.ifBlank { extension.metadata.name }
+    override val name: String = source.name
     override val saveName: String = "Runtime: $name"
-    override val hostUrl: String = source.baseUrl.orEmpty()
-    override val isNSFW: Boolean = extension.metadata.isNsfw
-    override val language: String =
-        source.language?.takeIf { it.isNotBlank() }
-            ?: extension.metadata.language?.takeIf { it.isNotBlank() }
-            ?: "English"
+    override val hostUrl: String = source.baseUrl
+    override val isNSFW: Boolean = source.isNsfw
+    override val language: String = source.lang.takeIf { it.isNotBlank() } ?: "English"
     override val allowsPreloading: Boolean = false
 
     override suspend fun search(query: String): List<ShowResponse> = guarded("search", emptyList()) {
-        ExtensionRuntime.search(extensionId, query, sourceId)
-            .mapNotNull { anime -> anime.toShowResponse() }
+        ExtensionRuntime.search(sourceId, query).list.mapNotNull { media -> media.toShowResponse() }
     }
 
     override suspend fun loadEpisodes(
@@ -51,7 +41,8 @@ class BridgeAnimeParser(
         extra: Map<String, String>?,
         sAnime: SAnime,
     ): List<Episode> = guarded("episodes", emptyList()) {
-        ExtensionRuntime.episodes(extensionId, animeLink, sourceId)
+        ExtensionRuntime.detail(sourceId, Media(url = animeLink))
+            .episodes
             .mapIndexedNotNull { index, episode -> episode.toEpisode(index) }
     }
 
@@ -60,8 +51,8 @@ class BridgeAnimeParser(
         extra: Map<String, String>?,
         sEpisode: SEpisode,
     ): List<VideoServer> = guarded("streams", emptyList()) {
-        ExtensionRuntime.extractStreams(extensionId, episodeLink, sourceId)
-            .mapNotNull { stream -> stream.toVideoServer() }
+        ExtensionRuntime.videos(sourceId, RuntimeEpisode(url = episodeLink))
+            .mapNotNull { video -> video.toVideoServer() }
     }
 
     override suspend fun getVideoExtractor(server: VideoServer): VideoExtractor =
@@ -75,75 +66,59 @@ class BridgeAnimeParser(
         block()
     } catch (e: CancellationException) {
         throw e
-    } catch (e: ExtensionBridgeException) {
-        Logger.log("Runtime '$name' $operation failed [${e.code}]: ${e.message}")
-        fallback
     } catch (t: Throwable) {
         Logger.log("Runtime '$name' $operation failed: ${t.message}")
         fallback
     }
 
-    private fun Anime.toShowResponse(): ShowResponse? {
-        val link = url?.takeIf { it.isNotBlank() } ?: id.takeIf { it.isNotBlank() } ?: return null
+    private fun Media.toShowResponse(): ShowResponse? {
+        val link = url?.takeIf { it.isNotBlank() } ?: return null
         return ShowResponse(
-            name = title,
+            name = title?.takeIf { it.isNotBlank() } ?: link,
             link = link,
-            coverUrl = FileUrl(coverUrl.orEmpty(), emptyMap()),
+            coverUrl = FileUrl(cover.orEmpty(), emptyMap()),
         )
     }
 
     private fun RuntimeEpisode.toEpisode(index: Int): Episode? {
-        val link = url?.takeIf { it.isNotBlank() } ?: id.takeIf { it.isNotBlank() } ?: return null
-        val number = episodeNumber?.let { value ->
-            if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()
-        } ?: (index + 1).toString()
-        val episodeName = name
-        val episodeNumberValue = episodeNumber
+        val link = url?.takeIf { it.isNotBlank() }
+            ?: name?.takeIf { it.isNotBlank() }
+            ?: return null
+        val number = episodeNumber.takeIf { it.isNotBlank() } ?: (index + 1).toString()
+        val episodeName = name?.takeIf { it.isNotBlank() }
         return Episode(
             number = number,
             link = link,
-            title = episodeName.ifBlank { "Episode $number" },
-            thumbnail = FileUrl.get(thumbnailUrl),
+            title = episodeName ?: "Episode $number",
+            thumbnail = FileUrl.get(thumbnail),
             description = description,
-            isFiller = filler,
+            isFiller = filler ?: false,
             sEpisode = SEpisode.create().apply {
                 this.url = link
-                this.name = episodeName
-                episodeNumberValue?.let { this.episode_number = it.toFloat() }
+                this.name = episodeName ?: "Episode $number"
+                number.toFloatOrNull()?.let { this.episode_number = it }
             },
         )
     }
 
-    private fun StreamSource.toVideoServer(): VideoServer? {
+    private fun RuntimeVideo.toVideoServer(): VideoServer? {
         val link = url.takeIf { it.isNotBlank() } ?: return null
-        val headers = buildMap {
-            putAll(this@toVideoServer.headers)
-            referer?.takeIf { it.isNotBlank() }?.let { put("Referer", it) }
-            userAgent?.takeIf { it.isNotBlank() }?.let { put("User-Agent", it) }
+        val headerMap = headers.orEmpty()
+        val resolution = Regex("""\d+""").find(quality)?.value?.toIntOrNull()
+            ?.takeIf { it in 1..4320 }
+        val label = title?.takeIf { it.isNotBlank() }
+            ?: quality.takeIf { it.isNotBlank() }
+            ?: "Runtime"
+        val subtitleTracks = subtitles.mapNotNull { track ->
+            val file = track.file?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            Track(file, track.label ?: "Subtitle")
         }
-        val resolution = qualityValue?.takeIf { it in 1..4320 }
-            ?: Regex("""\d+""").find(quality.orEmpty())?.value?.toIntOrNull()
-                ?.takeIf { it in 1..4320 }
-        val label = buildString {
-            val serverName = server?.takeIf { it.isNotBlank() }
-            val streamTitle = title?.takeIf { it.isNotBlank() }
-            if (serverName != null) append(serverName)
-            if (streamTitle != null && streamTitle != serverName) {
-                if (isNotEmpty()) append(" • ")
-                append(streamTitle)
-            }
-            if (isEmpty() && resolution != null) append("${resolution}p")
-            if (isEmpty()) append("Runtime")
-        }
-        val subtitleTracks = subtitles.filter { it.url.isNotBlank() }.map { subtitle ->
-            Track(subtitle.url, subtitle.label ?: subtitle.language ?: "Unknown")
-        }
-        val audioTrackList = audioTracks.mapNotNull { track ->
-            val trackUrl = track.url?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            Track(trackUrl, track.label ?: track.language ?: "Audio")
+        val audioTrackList = audios.mapNotNull { track ->
+            val file = track.file?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            Track(file, track.label ?: "Audio")
         }
         val aniyomiHeaders = Headers.Builder().apply {
-            headers.forEach { (key, value) -> add(key, value) }
+            headerMap.forEach { (key, value) -> add(key, value) }
         }.build()
         val video = AniyomiVideo(
             videoUrl = link,
@@ -155,7 +130,7 @@ class BridgeAnimeParser(
         )
         return VideoServer(
             name = label,
-            embed = FileUrl(link, headers),
+            embed = FileUrl(link, headerMap),
             video = video,
         )
     }

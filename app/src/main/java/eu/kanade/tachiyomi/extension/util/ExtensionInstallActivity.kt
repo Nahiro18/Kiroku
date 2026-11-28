@@ -93,7 +93,7 @@ class ExtensionInstallActivity : AppCompatActivity() {
         if (mediaType != null) {
             when (mediaType) {
                 MediaType.ANIME -> {
-                    // Aniyomi extensions are installed and tracked by the Kiroku Extension Runtime.
+                    // Aniyomi extensions are installed and tracked by the extension runtime host.
                 }
 
                 MediaType.MANGA -> {

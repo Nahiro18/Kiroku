@@ -53,8 +53,11 @@
     <!-- ExoPlayer: Bluetooth Headsets -->
 
     <queries>
-        <!-- Kiroku Extension Runtime: executes Aniyomi and CloudStream extensions out of process. -->
-        <package android:name="io.kiroku.runtime.host" />
+        <!-- Chibi Extension Runtime host: executes Aniyomi extensions out of process. -->
+        <package android:name="io.chibi.runtimehost" />
+        <intent>
+            <action android:name="io.chibi.bridge.action.RUNTIME_HOST" />
+        </intent>
         <package android:name="idm.internet.download.manager.plus" />
         <package android:name="idm.internet.download.manager" />
         <package android:name="idm.internet.download.manager.adm.lite" />

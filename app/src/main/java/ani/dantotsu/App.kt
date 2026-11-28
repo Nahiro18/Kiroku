@@ -124,7 +124,7 @@ class App : Application() {
             CloudStreamRepositoryManager.refresh()
         }
         applicationScope.launch {
-            // Extensions of the Kiroku Extension Runtime execute in their own process. The runtime
+            // Extensions of the extension runtime host execute in their own process. The runtime
             // is optional: without its APK installed the built-in sources keep working.
             ExtensionRuntime.onExtensionsChanged = { AnimeSources.refresh() }
             if (ExtensionRuntime.isEnabled) ExtensionRuntime.connect()

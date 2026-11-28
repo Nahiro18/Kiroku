@@ -69,7 +69,7 @@ abstract class Installer(private val service: Service) {
     open fun processEntry(entry: Entry) {
         if (entry.type is MediaType) {
             when (entry.type) {
-                // Aniyomi extensions are tracked by the Kiroku Extension Runtime.
+                // Aniyomi extensions are tracked by the extension runtime host.
                 MediaType.ANIME -> Unit
                 MediaType.MANGA -> mangaExtensionManager.setInstalling(entry.downloadId)
                 MediaType.NOVEL -> novelExtensionManager.setInstalling(entry.downloadId)

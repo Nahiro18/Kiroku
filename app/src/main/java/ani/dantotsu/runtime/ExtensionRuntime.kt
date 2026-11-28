@@ -8,22 +8,19 @@ import ani.dantotsu.parsers.BridgeAnimeParser
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.util.Logger
-import io.kiroku.runtime.bridge.BridgeConfig
-import io.kiroku.runtime.bridge.api.BridgeEvent
-import io.kiroku.runtime.bridge.client.KirokuRuntimeBridge
-import io.kiroku.runtime.bridge.connection.RuntimeAvailability
-import io.kiroku.runtime.bridge.errors.ExtensionBridgeException
-import io.kiroku.runtime.ipc.Anime
-import io.kiroku.runtime.ipc.BackendType
-import io.kiroku.runtime.ipc.ErrorCode
-import io.kiroku.runtime.ipc.Extension
-import io.kiroku.runtime.ipc.ExtensionRepository
-import io.kiroku.runtime.ipc.ExtensionSourceInfo
-import io.kiroku.runtime.ipc.RepositoryExtension
-import io.kiroku.runtime.ipc.RuntimeState
-import io.kiroku.runtime.ipc.RuntimeStatus
-import io.kiroku.runtime.ipc.StreamSource
-import io.kiroku.runtime.ipc.Episode as RuntimeEpisode
+import io.chibi.bridge.models.BackendStatus
+import io.chibi.bridge.models.BridgeError
+import io.chibi.bridge.models.Episode
+import io.chibi.bridge.models.ItemType
+import io.chibi.bridge.models.Media
+import io.chibi.bridge.models.Pages
+import io.chibi.bridge.models.Repo
+import io.chibi.bridge.models.RuntimeState
+import io.chibi.bridge.models.RuntimeStatus
+import io.chibi.bridge.models.Source
+import io.chibi.bridge.models.Video
+import io.chibi.bridge.sdk.ChibiBridgeException
+import io.chibi.bridge.sdk.ChibiRuntime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,43 +33,51 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Host side of the KirokuExtensionRuntimeBridge.
+ * Host side of the ChibiExtensionRuntimeBridge.
  *
- * Extensions are executed by a separate app ([RUNTIME_PACKAGE]), never in Kiroku's own process.
- * This object owns the single [KirokuRuntimeBridge] instance for the process, mirrors its state
- * into flows the UI can observe, and exposes the extension sources as Kiroku parsers.
+ * Aniyomi extensions are never loaded into Kiroku's process: they run inside the separately
+ * installed runtime host APK ([HOST_PACKAGE]) and this object only talks to it through the bridge
+ * SDK. It owns the single [ChibiRuntime] instance for the process, mirrors its state into flows the
+ * UI can observe, and exposes the runtime's sources as Kiroku parsers.
  *
- * Every operation reports failures to [message] instead of throwing into the UI; the parser calls
- * still return empty lists on failure because [BaseParser] has no error channel.
+ * Runtime failures are reported through [message] instead of being thrown into the UI; the parser
+ * calls return empty lists on failure because [BaseParser] has no error channel.
  */
 object ExtensionRuntime {
 
-    /** Package of the Runtime Host APK that executes Aniyomi and CloudStream extensions. */
-    const val RUNTIME_PACKAGE = "io.kiroku.runtime.host"
+    /** Runtime backend that executes Aniyomi extensions. */
+    const val BACKEND_ID = "aniyomi"
 
-    /** Where a user without the runtime can download it. */
+    /** Package of the runtime host APK that executes the extensions. */
+    const val HOST_PACKAGE = "io.chibi.runtimehost"
+
+    /** Where a user without the runtime host can download it. */
     const val RUNTIME_RELEASES_URL =
-        "https://github.com/rho0908A/KirokuExtensionRuntimeBridge/releases/latest"
+        "https://github.com/saizenasato/ChibiExtensionRuntimeBridge/releases/latest"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val connectMutex = Mutex()
 
     @Volatile
-    private var bridgeInstance: KirokuRuntimeBridge? = null
+    private var runtimeInstance: ChibiRuntime? = null
 
-    private val _status = MutableStateFlow(RuntimeStatus(state = RuntimeState.IDLE))
+    private val _status = MutableStateFlow(RuntimeStatus())
     val status: StateFlow<RuntimeStatus> = _status.asStateFlow()
 
-    /** Extensions installed in the runtime, with their sources. */
-    private val _extensions = MutableStateFlow<List<Extension>>(emptyList())
-    val extensions: StateFlow<List<Extension>> = _extensions.asStateFlow()
+    /** Status of the Aniyomi backend as reported by the runtime host. */
+    private val _backend = MutableStateFlow<BackendStatus?>(null)
+    val backend: StateFlow<BackendStatus?> = _backend.asStateFlow()
 
-    private val _repositories = MutableStateFlow<List<ExtensionRepository>>(emptyList())
-    val repositories: StateFlow<List<ExtensionRepository>> = _repositories.asStateFlow()
+    /** Sources installed in the runtime, one parser each. */
+    private val _sources = MutableStateFlow<List<Source>>(emptyList())
+    val sources: StateFlow<List<Source>> = _sources.asStateFlow()
 
-    /** Every extension advertised by the enabled repositories. */
-    private val _available = MutableStateFlow<List<RepositoryExtension>>(emptyList())
-    val available: StateFlow<List<RepositoryExtension>> = _available.asStateFlow()
+    private val _repositories = MutableStateFlow<List<Repo>>(emptyList())
+    val repositories: StateFlow<List<Repo>> = _repositories.asStateFlow()
+
+    /** Every source the configured repositories offer. */
+    private val _available = MutableStateFlow<List<Source>>(emptyList())
+    val available: StateFlow<List<Source>> = _available.asStateFlow()
 
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
@@ -80,7 +85,7 @@ object ExtensionRuntime {
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 
-    /** Invoked when the runtime's extension list changes; rebuilds the source list. */
+    /** Invoked when the installed runtime sources change; rebuilds the source list. */
     var onExtensionsChanged: (() -> Unit)? = null
 
     val isEnabled: Boolean
@@ -93,9 +98,8 @@ object ExtensionRuntime {
         if (enabled) scope.launch { connect() }
     }
 
-    fun availability(): RuntimeAvailability =
-        context()?.let { RuntimeAvailability.check(it) }
-            ?: RuntimeAvailability.Unknown("The application context is not available")
+    /** True when the runtime host APK is installed on the device. */
+    fun isHostInstalled(): Boolean = runtime()?.installedHosts()?.isNotEmpty() == true
 
     fun clearMessage() {
         _message.value = null
@@ -103,164 +107,128 @@ object ExtensionRuntime {
 
     private fun context(): Context? = App.instance ?: App.context
 
-    private fun bridge(): KirokuRuntimeBridge? {
-        bridgeInstance?.let { return it }
+    private fun runtime(): ChibiRuntime? {
+        runtimeInstance?.let { return it }
         val context = context() ?: return null
         return synchronized(this) {
-            bridgeInstance ?: KirokuRuntimeBridge(
-                context,
-                BridgeConfig(logTag = "KirokuRuntime"),
-            ).also { created ->
-                bridgeInstance = created
-                scope.launch {
-                    created.status.collect { status ->
-                        _status.value = status
-                        if (status.isConnected) refreshInstalled(created)
-                    }
-                }
-                scope.launch {
-                    created.events.collect { event -> handleEvent(event) }
-                }
-            }
-        }
-    }
-
-    private suspend fun handleEvent(event: BridgeEvent) {
-        when (event) {
-            is BridgeEvent.Installed,
-            is BridgeEvent.Uninstalled,
-            is BridgeEvent.ExtensionLoaded,
-            is BridgeEvent.ExtensionFailed -> {
-                bridgeInstance?.let { refreshInstalled(it) }
-                onExtensionsChanged?.invoke()
-            }
-
-            is BridgeEvent.InstallProgress -> {
-                _message.value = if (event.totalBytes > 0) {
-                    "Installing ${event.extensionId}: ${event.bytesDownloaded * 100 / event.totalBytes}%"
-                } else {
-                    "Installing ${event.extensionId}: ${event.phase}"
-                }
-            }
-
-            is BridgeEvent.RuntimeError -> {
-                _message.value = event.message
-                Logger.log("Runtime error (${event.code}): ${event.message}")
-            }
-
-            is BridgeEvent.Log -> Logger.log("Runtime: ${event.entry.message}")
-
-            is BridgeEvent.StateChanged -> Unit
+            runtimeInstance ?: ChibiRuntime(context).also { created -> runtimeInstance = created }
         }
     }
 
     suspend fun connect(): RuntimeStatus {
-        val bridge = bridge() ?: return RuntimeStatus(
-            state = RuntimeState.FAILED,
-            message = "The application context is not available",
-        )
-        return ensureConnected(bridge)
+        val runtime = runtime() ?: return failedStatus("The application context is not available")
+        return ensureConnected(runtime)
     }
 
-    private suspend fun ensureConnected(bridge: KirokuRuntimeBridge): RuntimeStatus =
+    private suspend fun ensureConnected(runtime: ChibiRuntime): RuntimeStatus =
         connectMutex.withLock {
-            bridge.currentStatus().takeIf { it.isConnected }?.let { return@withLock it }
-
             _busy.value = true
             try {
-                val status = runCatching { bridge.connect() }
-                    .getOrElse { throwable ->
-                        RuntimeStatus(
-                            state = RuntimeState.FAILED,
-                            message = throwable.message ?: throwable.javaClass.simpleName,
-                        )
-                    }
+                runtime.connect()
+                runtime.initialize()
+                val status = runtime.status()
                 _status.value = status
-                if (status.isConnected) refreshInstalled(bridge)
+                refreshInstalled(runtime)
                 status
-            } catch (e: ExtensionBridgeException) {
-                val failed = RuntimeStatus(
-                    state = RuntimeState.FAILED,
-                    message = e.message,
-                    error = e.toError(),
-                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ChibiBridgeException) {
+                val failed = RuntimeStatus(state = stateFor(e.error), error = e.error)
                 _status.value = failed
                 failed
+            } catch (t: Throwable) {
+                failedStatus(t.message ?: t.javaClass.simpleName).also { _status.value = it }
             } finally {
                 _busy.value = false
             }
         }
 
-    private suspend fun refreshInstalled(bridge: KirokuRuntimeBridge) {
-        runCatching {
-            _extensions.value = bridge.getExtensions()
-                .filter { it.isInstalled }
-                .sortedBy { it.metadata.name.lowercase() }
-        }.onFailure { Logger.log("Runtime: could not list extensions: ${it.message}") }
-
-        runCatching { _repositories.value = bridge.getRepositories() }
-            .onFailure { Logger.log("Runtime: could not list repositories: ${it.message}") }
+    private fun stateFor(error: BridgeError): RuntimeState = when (error.code) {
+        BridgeError.CODE_HOST_NOT_INSTALLED -> RuntimeState.NOT_INSTALLED
+        BridgeError.CODE_HOST_NOT_READY -> RuntimeState.LOADING
+        else -> RuntimeState.ERROR
     }
 
-    /** Re-reads the installed extensions and repositories. */
+    private fun failedStatus(message: String, error: BridgeError? = null): RuntimeStatus {
+        val failure = error ?: BridgeError(BridgeError.CODE_HOST_NOT_READY, message)
+        return RuntimeStatus(
+            state = stateFor(failure),
+            error = failure,
+        ).also { Logger.log("Runtime: $message") }
+    }
+
+    private suspend fun refreshInstalled(runtime: ChibiRuntime) {
+        runCatching {
+            _sources.value = runtime.installedSources(BACKEND_ID, ItemType.ANIME)
+                .sortedBy { it.name.lowercase() }
+        }.onFailure { Logger.log("Runtime: could not list sources: ${it.message}") }
+
+        runCatching {
+            _repositories.value = runtime.repositories(BACKEND_ID, ItemType.ANIME)
+                .sortedBy { (it.name ?: it.url).lowercase() }
+        }.onFailure { Logger.log("Runtime: could not list repositories: ${it.message}") }
+
+        runCatching { _backend.value = runtime.backendStatus(BACKEND_ID) }
+            .onFailure { Logger.log("Runtime: could not read the backend status: ${it.message}") }
+    }
+
+    /** Re-reads the installed sources and repositories. */
     suspend fun refresh() {
-        val bridge = bridge() ?: return
-        ensureConnected(bridge)
-        refreshInstalled(bridge)
+        val runtime = runtime() ?: return
+        ensureConnected(runtime)
+        refreshInstalled(runtime)
         onExtensionsChanged?.invoke()
     }
 
-    /** Downloads every enabled repository index and lists the extensions they offer. */
+    /** Lists every source offered by the configured repositories. */
     suspend fun loadCatalog() {
-        val bridge = bridge() ?: return
-        ensureConnected(bridge)
-        _busy.value = true
-        try {
-            _available.value = bridge.getAvailableExtensions()
+        mutate("Could not load the repository catalogue") { runtime ->
+            _available.value = runtime.availableSources(BACKEND_ID, ItemType.ANIME)
                 .sortedBy { it.name.lowercase() }
-            clearMessage()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            reportFailure("Could not load the repository catalogue", e)
-        } finally {
-            _busy.value = false
         }
     }
 
-    suspend fun installExtension(id: String) =
-        mutate("Could not install $id") { it.installExtension(id) }
+    suspend fun installSource(source: Source) =
+        mutate("Could not install ${source.name}") { it.install(BACKEND_ID, source) }
 
-    suspend fun updateExtension(id: String) =
-        mutate("Could not update $id") { it.updateExtension(id) }
+    suspend fun updateSource(source: Source) =
+        mutate("Could not update ${source.name}") { it.update(BACKEND_ID, source) }
 
-    suspend fun uninstallExtension(id: String) =
-        mutate("Could not remove $id") { it.uninstallExtension(id) }
+    suspend fun uninstallSource(source: Source) =
+        mutate("Could not remove ${source.name}") { it.uninstall(BACKEND_ID, source) }
 
-    suspend fun reloadExtensions() =
-        mutate("Could not reload the extensions") { it.reloadExtensions() }
+    /** Asks the runtime to rescan the installed extension packages. */
+    suspend fun reloadSources() =
+        mutate("Could not reload the extensions") { it.refresh(BACKEND_ID) }
 
-    suspend fun addRepository(url: String, backend: BackendType) =
-        mutate("Could not add the repository") { it.addRepository(url, backend) }
+    suspend fun addRepository(url: String) =
+        mutate("Could not add the repository") {
+            it.addRepository(BACKEND_ID, url, ItemType.ANIME)
+        }
 
-    suspend fun removeRepository(repositoryId: String) =
-        mutate("Could not remove the repository") { it.removeRepository(repositoryId) }
+    suspend fun removeRepository(url: String) =
+        mutate("Could not remove the repository") {
+            it.removeRepository(BACKEND_ID, url, ItemType.ANIME)
+        }
 
     private suspend fun mutate(
         failure: String,
-        block: suspend (KirokuRuntimeBridge) -> Unit,
+        block: suspend (ChibiRuntime) -> Unit,
     ) {
+        val runtime = runtime() ?: return
         _busy.value = true
         try {
-            val bridge = activeBridge()
-            block(bridge)
-            refreshInstalled(bridge)
+            ensureConnected(runtime)
+            block(runtime)
+            refreshInstalled(runtime)
             onExtensionsChanged?.invoke()
             clearMessage()
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            reportFailure(failure, e)
+        } catch (e: ChibiBridgeException) {
+            reportFailure("$failure [${e.error.code}]", e)
+        } catch (t: Throwable) {
+            reportFailure(failure, t)
         } finally {
             _busy.value = false
         }
@@ -272,52 +240,46 @@ object ExtensionRuntime {
         Logger.log("Runtime: $prefix: $detail")
     }
 
-    private suspend fun activeBridge(): KirokuRuntimeBridge {
-        val bridge = bridge() ?: throw ExtensionBridgeException.notConnected()
-        val status = ensureConnected(bridge)
-        if (!status.isConnected) {
-            throw ExtensionBridgeException(
-                code = status.error?.code ?: ErrorCode.NOT_CONNECTED,
-                message = status.message ?: "The extension runtime is not available.",
-                retryable = true,
+    // ---------------------------------------------------------------- sources
+
+    suspend fun search(sourceId: String, query: String, page: Int = 1): Pages =
+        requireRuntime().search(BACKEND_ID, sourceId, query, page)
+
+    suspend fun detail(sourceId: String, media: Media): Media =
+        requireRuntime().detail(BACKEND_ID, sourceId, media)
+
+    suspend fun videos(sourceId: String, episode: Episode): List<Video> =
+        requireRuntime().videoList(BACKEND_ID, sourceId, episode)
+
+    private suspend fun requireRuntime(): ChibiRuntime {
+        val runtime = runtime()
+            ?: throw ChibiBridgeException(
+                BridgeError.CODE_HOST_NOT_INSTALLED,
+                "The application context is not available",
+            )
+        val status = ensureConnected(runtime)
+        if (status.state != RuntimeState.READY) {
+            throw ChibiBridgeException(
+                status.error ?: BridgeError(
+                    BridgeError.CODE_HOST_NOT_READY,
+                    "The extension runtime is not available.",
+                )
             )
         }
-        return bridge
+        return runtime
     }
 
-    suspend fun search(extensionId: String, query: String, sourceId: String?): List<Anime> =
-        activeBridge().search(extensionId, query, sourceId)
-
-    suspend fun episodes(
-        extensionId: String,
-        animeId: String,
-        sourceId: String?,
-    ): List<RuntimeEpisode> = activeBridge().getEpisodes(extensionId, animeId, sourceId)
-
-    suspend fun extractStreams(
-        extensionId: String,
-        episodeId: String,
-        sourceId: String?,
-    ): List<StreamSource> = activeBridge().extractStreams(extensionId, episodeId, sourceId)
-
     /**
-     * One parser per source of every installed, loadable extension. Extensions without an
-     * explicit source list are exposed as a single parser named after the extension.
+     * One parser per source installed in the runtime. Extensions always expose at least their own
+     * source, so [sources] is the complete list.
      */
     fun parsers(): List<Lazier<BaseParser>> {
         if (!isEnabled) return emptyList()
-        return _extensions.value
-            .filter { it.isInstalled && it.loadError == null }
-            .flatMap { extension ->
-                val sources = extension.sources.ifEmpty {
-                    listOf(ExtensionSourceInfo(id = "", name = extension.metadata.name))
-                }
-                sources.map { source ->
-                    Lazier<BaseParser>(
-                        { BridgeAnimeParser(extension, source) },
-                        source.name.ifBlank { extension.metadata.name },
-                    )
-                }
-            }
+        return _sources.value.map { source ->
+            Lazier<BaseParser>(
+                { BridgeAnimeParser(source) },
+                source.name,
+            )
+        }
     }
 }

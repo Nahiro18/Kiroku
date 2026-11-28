@@ -18,7 +18,7 @@ object AnimeSources : WatchSources() {
     /**
      * Builds the anime source list.
      *
-     * Aniyomi and CloudStream extensions are executed by the Kiroku Extension Runtime, so there
+     * Aniyomi and CloudStream extensions are executed by the extension runtime host, so there
      * is no installed-extension flow to collect here: the runtime reports changes through
      * [refresh].
      */
@@ -69,7 +69,7 @@ object AnimeSources : WatchSources() {
     }
 
     /**
-     * Extensions executed by the Kiroku Extension Runtime. The runtime keeps the packages, so
+     * Extensions executed by the extension runtime host. The runtime keeps the packages, so
      * this only reads its current extension list.
      */
     private fun createParsersFromRuntime(): List<Lazier<BaseParser>> =
