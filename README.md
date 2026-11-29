@@ -1,14 +1,14 @@
 # Kiroku
 
 <p align="center">
-  <a href="https://github.com/Nahiro18/Kiroku/releases/latest">
-    <img src="https://img.shields.io/github/v/release/Nahiro18/Kiroku?style=for-the-badge&logo=github&color=00bfff&label=Current%20Release" alt="Current Release">
+  <a href="https://github.com/rho0908A/Kiroku/releases/latest">
+    <img src="https://img.shields.io/github/v/release/rho0908A/Kiroku?style=for-the-badge&logo=github&color=00bfff&label=Current%20Release" alt="Current Release">
   </a>
-  <a href="https://github.com/Nahiro18/Kiroku/releases">
-    <img src="https://img.shields.io/github/downloads/Nahiro18/Kiroku/total?style=for-the-badge&logo=github&color=2ea44f&label=Total%20Downloads" alt="Total Downloads">
+  <a href="https://github.com/rho0908A/Kiroku/releases">
+    <img src="https://img.shields.io/github/downloads/rho0908A/Kiroku/total?style=for-the-badge&logo=github&color=2ea44f&label=Total%20Downloads" alt="Total Downloads">
   </a>
-  <a href="https://github.com/Nahiro18/Kiroku/stargazers">
-    <img src="https://img.shields.io/github/stars/Nahiro18/Kiroku?style=for-the-badge&logo=github&color=yellow&label=Stars" alt="Stars">
+  <a href="https://github.com/rho0908A/Kiroku/stargazers">
+    <img src="https://img.shields.io/github/stars/rho0908A/Kiroku?style=for-the-badge&logo=github&color=yellow&label=Stars" alt="Stars">
   </a>
   <a href="https://discord.gg/H8TFFnQnGg">
     <img src="https://img.shields.io/badge/Discord-Join%20Us-7289da?style=for-the-badge&logo=discord&logoColor=white" alt="Discord">
@@ -37,6 +37,7 @@ Kiroku is a fork of the [ReDantotsu](https://github.com/AsrOfficialDev/ReDantots
 - [Screenshots](#-screenshots)
 - [Installation](#-installation)
 - [Building from Source](#building-from-source)
+- [Extension Runtime](#-extension-runtime)
 - [Features](#-features)
 - [Credits](#credits)
 - [License](#license)
@@ -71,7 +72,7 @@ We've extensively upgraded the app far beyond a simple visual reskin. Here is wh
 
 ## 📥 Installation
 
-1. Download the latest APK from the [Releases](https://github.com/Nahiro18/Kiroku/releases) page.
+1. Download the latest APK from the [Releases](https://github.com/rho0908A/Kiroku/releases) page.
 2. Enable "Install from unknown sources" if prompted by your device.
 3. Install and enjoy!
 
@@ -79,7 +80,7 @@ We've extensively upgraded the app far beyond a simple visual reskin. Here is wh
 
 ```bash
 # Clone the repository
-git clone https://github.com/Nahiro18/Kiroku.git
+git clone https://github.com/rho0908A/Kiroku.git
 cd Kiroku
 
 # Build debug APK
@@ -88,6 +89,23 @@ cd Kiroku
 # Or build release APK (requires signing config)
 ./gradlew assembleGoogleRelease
 ```
+
+## 🧩 Extension Runtime <a name="extension-runtime"></a>
+
+Aniyomi extensions are never loaded into Kiroku's process. They run inside the separate
+[Chibi Extension Runtime host](https://github.com/saizenasato/ChibiExtensionRuntimeBridge/releases/latest)
+APK (`io.chibi.runtimehost`), and Kiroku talks to it through the vendored bridge SDK.
+
+1. Install the runtime host APK from its
+   [releases page](https://github.com/saizenasato/ChibiExtensionRuntimeBridge/releases/latest),
+   or tap **Get runtime** in Kiroku.
+2. Open **Settings → Extensions → Extension runtime**.
+3. Leave **Use runtime sources** enabled, then add a repository index URL with **Add** and
+   install the sources you want from the catalogue.
+4. Installed sources appear in the anime source list next to the built-in CloudStream sources.
+
+The same screen shows connection and backend status, updates or removes installed sources, and
+rescans extension packages. Without the runtime host the built-in sources keep working unchanged.
 
 ## 🎯 Features
 

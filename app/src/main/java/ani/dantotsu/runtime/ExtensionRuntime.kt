@@ -129,6 +129,9 @@ object ExtensionRuntime {
                 val status = runtime.status()
                 _status.value = status
                 refreshInstalled(runtime)
+                // The runtime fills its source list while this coroutine runs, which can be
+                // after AnimeSources built its initial list; rebuild it now that we have it.
+                onExtensionsChanged?.invoke()
                 status
             } catch (e: CancellationException) {
                 throw e
