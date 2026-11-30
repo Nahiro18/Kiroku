@@ -28,6 +28,20 @@ import kotlinx.coroutines.launch
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
+/**
+ * Reloads the available extension catalog after a repository was added or removed.
+ */
+fun addRepositoryRefresh(mediaType: MediaType) {
+    if (mediaType == MediaType.ANIME) return
+    CoroutineScope(Dispatchers.IO).launch {
+        when (mediaType) {
+            MediaType.MANGA -> Injekt.get<MangaExtensionManager>().findAvailableExtensions()
+            MediaType.NOVEL -> Injekt.get<NovelExtensionManager>().findAvailableExtensions()
+            MediaType.ANIME -> Unit
+        }
+    }
+}
+
 class RepoItem(
     val url: String,
     private val mediaType: MediaType,

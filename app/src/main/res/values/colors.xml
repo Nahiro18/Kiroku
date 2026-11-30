@@ -41,6 +41,7 @@
     <color name="light_blue_600">#FF039BE5</color>
     <color name="light_blue_900">#FF01579B</color>
     <color name="tags">#5E057E</color>
+    <color name="ext_mgr_active_green">#4CAF50</color>
 
     <!-- theme 1 -->
     <color name="seed_1">#00658e</color>
