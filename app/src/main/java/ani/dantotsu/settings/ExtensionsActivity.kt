@@ -43,12 +43,18 @@ import ani.dantotsu.themes.ThemeManager
 import ani.dantotsu.util.customAlertDialog
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.tabs.TabLayout
+import eu.kanade.tachiyomi.extension.anime.model.AnimeExtension
+import eu.kanade.tachiyomi.extension.api.ExtensionGithubApi
 import eu.kanade.tachiyomi.extension.manga.MangaExtensionManager
 import eu.kanade.tachiyomi.extension.manga.model.MangaExtension
+import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Request
+import java.io.File
 import rx.android.schedulers.AndroidSchedulers
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -67,6 +73,14 @@ class ExtensionsActivity : AppCompatActivity() {
     private lateinit var binding: ActivityExtensionsBinding
     private val mangaExtensionManager: MangaExtensionManager = Injekt.get()
     private val novelExtensionManager: NovelExtensionManager = Injekt.get()
+    private val githubApi = ExtensionGithubApi()
+    private val networkService: NetworkHelper = Injekt.get()
+
+    /** Aniyomi anime extensions offered by the repositories in [PrefName.AnimeExtensionRepos]. */
+    private val animeAvailableExtensions = MutableStateFlow<List<AnimeExtension.Available>>(emptyList())
+    private val catalogLoaded = mutableSetOf<Tab>()
+    private val catalogLoading = mutableSetOf<Tab>()
+    private var catalogReloadRequested = false
 
     private val adapter = ExtensionManagerAdapter { section ->
         val key = sectionKey(section.title)
@@ -109,6 +123,7 @@ class ExtensionsActivity : AppCompatActivity() {
         setupBottomActions()
 
         observeExtensionSources()
+        ensureCatalogLoaded()
         rebuild()
     }
 
@@ -209,6 +224,9 @@ class ExtensionsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             CloudStreamRepositoryManager.available.collect { rebuild() }
         }
+        lifecycleScope.launch {
+            animeAvailableExtensions.collect { rebuild() }
+        }
     }
 
     // ------------------------------------------------------- data lists
@@ -265,11 +283,11 @@ class ExtensionsActivity : AppCompatActivity() {
     }
 
     private fun animeAvailable(): List<ExtensionItem> {
-        val installed = CloudStreamExtensionManager.installed.value
+        val installedCloudStream = CloudStreamExtensionManager.installed.value
             .map { it.internalName.lowercase() }
             .toSet()
-        return CloudStreamRepositoryManager.available.value
-            .filterNot { installed.contains(it.internalName.lowercase()) }
+        val cloudStream = CloudStreamRepositoryManager.available.value
+            .filterNot { installedCloudStream.contains(it.internalName.lowercase()) }
             .map { plugin ->
                 ExtensionItem(
                     key = "cloudstream-available:${plugin.internalName}",
@@ -298,6 +316,25 @@ class ExtensionsActivity : AppCompatActivity() {
                     },
                 )
             }
+
+        val installedAniyomi = ExtensionRuntime.sources.value
+            .mapNotNull { it.packageName?.lowercase() }
+            .toSet()
+        val aniyomi = animeAvailableExtensions.value
+            .filterNot { installedAniyomi.contains(it.pkgName.lowercase()) }
+            .map { extension ->
+                ExtensionItem(
+                    key = "aniyomi-available:${extension.pkgName}",
+                    name = extension.name,
+                    version = "v${extension.versionName}",
+                    language = extension.lang,
+                    engine = ExtensionEngine.TACHIYOMI,
+                    installed = false,
+                    iconUrl = extension.iconUrl,
+                    onInstall = { installAnime(extension) },
+                )
+            }
+        return cloudStream + aniyomi
     }
 
     private fun mangaInstalled(): List<ExtensionItem> =
@@ -573,27 +610,51 @@ class ExtensionsActivity : AppCompatActivity() {
 
     private fun showRepositories() {
         ManageRepositoriesBottomSheet.newInstance {
-            ensureCatalogLoaded()
+            // A repository only matters for the catalog, so show it instead of leaving the
+            // user on an unchanged "Installed" list after they pasted a URL.
+            if (showInstalled) {
+                binding.segmentGroup.check(R.id.segmentAvailable)
+            }
+            ensureCatalogLoaded(force = true)
             rebuild()
         }.show(supportFragmentManager, "manage_repositories")
     }
 
-    private fun ensureCatalogLoaded() {
-        if (showInstalled) return
-        lifecycleScope.launch(Dispatchers.IO) {
-            when (currentTab) {
-                Tab.MANGA -> if (mangaExtensionManager.availableExtensionsFlow.value.isEmpty()) {
-                    mangaExtensionManager.findAvailableExtensions()
-                }
-
-                Tab.NOVEL -> if (novelExtensionManager.availableExtensionsFlow.value.isEmpty()) {
-                    novelExtensionManager.findAvailableExtensions()
-                }
-
-                Tab.ANIME -> if (CloudStreamRepositoryManager.available.value.isEmpty()) {
-                    CloudStreamRepositoryManager.refresh()
+    /**
+     * Loads the online catalog of the current tab. It also runs while "Installed" is shown so
+     * update flags and counts are available, and [force] re-reads the repositories after they
+     * changed (a repository added in the sheet must be reflected immediately).
+     */
+    private fun ensureCatalogLoaded(force: Boolean = false) {
+        if (!::binding.isInitialized) return
+        val tab = currentTab
+        if (!force && catalogLoaded.contains(tab)) return
+        if (catalogLoading.contains(tab)) {
+            catalogReloadRequested = catalogReloadRequested || force
+            return
+        }
+        catalogLoading.add(tab)
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                when (tab) {
+                    Tab.MANGA -> mangaExtensionManager.findAvailableExtensions()
+                    Tab.NOVEL -> novelExtensionManager.findAvailableExtensions()
+                    Tab.ANIME -> {
+                        runCatching { CloudStreamRepositoryManager.refresh() }
+                        val anime = runCatching { githubApi.findAnimeExtensions() }
+                            .getOrDefault(emptyList())
+                        animeAvailableExtensions.value = anime
+                    }
                 }
             }
+            catalogLoading.remove(tab)
+            catalogLoaded.add(tab)
+            if (catalogReloadRequested) {
+                catalogReloadRequested = false
+                catalogLoaded.remove(tab)
+                ensureCatalogLoaded(force = true)
+            }
+            rebuild()
         }
     }
 
@@ -619,6 +680,47 @@ class ExtensionsActivity : AppCompatActivity() {
         mangaExtensionManager.uninstallExtension(extension.pkgName)
         snackString(getString(R.string.ext_mgr_removed, extension.name))
         rebuild()
+    }
+
+    /**
+     * Downloads an Aniyomi anime extension APK from its repository and hands it to the
+     * extension runtime, which is the component that actually loads anime extensions.
+     */
+    private fun installAnime(extension: AnimeExtension.Available) {
+        snackString(getString(R.string.ext_mgr_installing, extension.name))
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (!ExtensionRuntime.isEnabled) ExtensionRuntime.setEnabled(true)
+                    val url = githubApi.getAnimeApkUrl(extension)
+                    val bytes = networkService.client.newCall(
+                        Request.Builder()
+                            .url(url)
+                            .header("User-Agent", USER_AGENT)
+                            .build()
+                    ).execute().use { response ->
+                        if (!response.isSuccessful) error("HTTP ${response.code}")
+                        response.body.bytes()
+                    }
+                    if (bytes.isEmpty()) error("Empty download")
+                    val apk = File(cacheDir, "aniyomi-${extension.pkgName}.apk")
+                    apk.writeBytes(bytes)
+                    try {
+                        ExtensionRuntime.install(apk)
+                    } finally {
+                        apk.delete()
+                    }
+                }
+            }
+            val failed = result.isFailure || ExtensionRuntime.message.value != null
+            snackString(
+                getString(
+                    if (failed) R.string.ext_mgr_install_failed else R.string.ext_mgr_installed_ok,
+                    extension.name,
+                )
+            )
+            rebuild()
+        }
     }
 
     private fun installManga(extension: MangaExtension.Available) {
@@ -715,6 +817,9 @@ class ExtensionsActivity : AppCompatActivity() {
     private companion object {
         const val TAB_ANIME = 0
         const val TAB_NOVEL = 2
+        const val USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 13; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) " +
+                "Chrome/112.0.0.0 Mobile Safari/537.36"
 
         const val MENU_ALL_ENGINES = 100
         const val MENU_ENGINE_BASE = 1000

@@ -129,28 +129,27 @@ internal class ExtensionGithubApi {
         if (trimmed.endsWith(".json") || trimmed.endsWith(".pb")) {
             candidateUrls.add(trimmed)
         }
-        val defaultEndpoints = when (mediaType) {
-            MediaType.ANIME -> listOf(
-                "$cleanBase/index.min.json",
-                "$cleanBase/repo.json",
-                "$cleanBase/index.json",
-                "$cleanBase/index.pb",
-            )
-            MediaType.MANGA -> listOf(
-                "$cleanBase/index.pb",
-                "$cleanBase/repo.json",
-                "$cleanBase/index.min.json",
-                "$cleanBase/index.json",
-            )
-            MediaType.NOVEL -> listOf(
-                "$cleanBase/index.json",
-                "$cleanBase/index.min.json",
-                "$cleanBase/repo.json",
-                "$cleanBase/index.pb",
-            )
+        val endpointPaths = when (mediaType) {
+            MediaType.ANIME -> listOf("index.min.json", "repo.json", "index.json", "index.pb")
+            MediaType.MANGA -> listOf("index.pb", "repo.json", "index.min.json", "index.json")
+            MediaType.NOVEL -> listOf("index.json", "index.min.json", "repo.json", "index.pb")
         }
-        for (endpoint in defaultEndpoints) {
-            if (!candidateUrls.contains(endpoint)) candidateUrls.add(endpoint)
+        val bases = mutableListOf(cleanBase)
+        if (cleanBase.contains("raw.githubusercontent.com")) {
+            val parts = cleanBase.removePrefix("https://raw.githubusercontent.com/")
+                .split("/")
+                .filter { it.isNotBlank() }
+            // A GitHub repository page URL has no branch, and extension repos publish their
+            // index on different branches; try the ones extension repositories use.
+            if (parts.size == 2) {
+                listOf("repo", "master", "main").forEach { bases.add("$cleanBase/$it") }
+            }
+        }
+        for (base in bases) {
+            for (path in endpointPaths) {
+                val endpoint = "$base/$path"
+                if (!candidateUrls.contains(endpoint)) candidateUrls.add(endpoint)
+            }
         }
 
         for (targetUrl in candidateUrls) {
@@ -275,6 +274,20 @@ internal class ExtensionGithubApi {
         // updates from any repo (e.g. a fork) are always detected.
         return groupBy(selector).map { (_, list) -> list.maxBy(version) }
     }
+
+    /**
+     * True when [repo] exposes an index with at least one extension that the app can load
+     * for [mediaType] (an index that only lists another media type's extensions is rejected).
+     */
+    internal suspend fun hasCompatibleExtensions(repo: String, mediaType: MediaType): Boolean =
+        withIOContext {
+            val list = fetchExtensions(repo, mediaType)
+            when (mediaType) {
+                MediaType.ANIME -> list.toAnimeExtensions(repo).isNotEmpty()
+                MediaType.MANGA -> list.toMangaExtensions(repo).isNotEmpty()
+                MediaType.NOVEL -> list.toNovelExtensions(repo).isNotEmpty()
+            }
+        }
 
     suspend fun findAnimeExtensions(): List<AnimeExtension.Available> {
         return withIOContext {

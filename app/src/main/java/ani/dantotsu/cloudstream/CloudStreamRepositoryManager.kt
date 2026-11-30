@@ -35,40 +35,49 @@ object CloudStreamRepositoryManager {
         get() = PrefManager.getVal<Set<String>>(PrefName.CloudStreamExtensionRepos)
 
     /**
-     * Accepts a full index URL, a GitHub blob URL, a repository page or the
-     * `owner/repo[/branch]` shorthand CloudStream itself accepts.
+     * Index URLs to try for one repository input, in order:
+     * a full index URL, a GitHub blob URL, a repository page (whose branch is inferred)
+     * or the `owner/repo[/branch]` shorthand CloudStream itself accepts.
      */
-    fun normalizeRepositoryUrl(input: String): String {
+    private fun repositoryCandidates(input: String): List<String> {
         var value = input.trim()
-        if (value.isEmpty()) return value
+        if (value.isEmpty()) return emptyList()
         value = value.replace("https://github.com/", "https://raw.githubusercontent.com/")
             .replace("/blob/", "/")
+            .trimEnd('/')
         if (!value.startsWith("http://") && !value.startsWith("https://")) {
             val parts = value.split("/").filter { it.isNotBlank() }
-            val owner = parts.getOrNull(0) ?: return value
-            val repo = parts.getOrNull(1) ?: return value
+            val owner = parts.getOrNull(0) ?: return emptyList()
+            val repo = parts.getOrNull(1) ?: return emptyList()
             val branch = parts.getOrNull(2) ?: "builds"
-            value = "https://raw.githubusercontent.com/$owner/$repo/$branch/plugins.json"
+            value = "https://raw.githubusercontent.com/$owner/$repo/$branch"
         }
-        value = value.trimEnd('/')
-        if (!value.endsWith(".json")) {
-            value = when {
-                value.endsWith("/builds") -> "$value/plugins.json"
-                value.contains("raw.githubusercontent.com") -> {
-                    val parts = value.removePrefix("https://raw.githubusercontent.com/")
-                        .split("/")
-                    if (parts.size >= 3 && parts[2] != "builds") {
-                        // owner/repo/<branch or path>: the index lives in the builds branch
-                        value
-                    } else {
-                        "$value/plugins.json"
-                    }
-                }
-                else -> "$value/plugins.json"
+        // A full index URL keeps its file name; a repository URL is probed for both index names.
+        val isIndexFile = value.endsWith(".json")
+        val base = if (isIndexFile) value.substringBeforeLast('/') else value
+        val fileNames = if (isIndexFile) {
+            listOf(value.removePrefix("$base/"))
+        } else {
+            listOf("plugins.json", "plugins.min.json")
+        }
+        val bases = mutableListOf(base)
+        if (base.contains("raw.githubusercontent.com")) {
+            val parts = base.removePrefix("https://raw.githubusercontent.com/")
+                .split("/")
+                .filter { it.isNotBlank() }
+            // owner/repo without a branch: CloudStream publishes its index on the builds branch
+            if (parts.size == 2) {
+                listOf("builds", "master", "main", "repo").forEach { bases.add("$base/$it") }
             }
         }
-        return value
+        return bases.flatMap { directory -> fileNames.map { "$directory/$it" } }.distinct()
     }
+
+    /**
+     * Best-guess index URL for [input]; keeps the first candidate so callers can show the URL.
+     */
+    fun normalizeRepositoryUrl(input: String): String =
+        repositoryCandidates(input).firstOrNull() ?: input.trim()
 
     private fun candidateUrls(indexUrl: String): List<String> {
         val result = mutableListOf(indexUrl)
@@ -108,20 +117,36 @@ object CloudStreamRepositoryManager {
         _refreshing.value = true
         try {
             val repos = repositories.toList()
+            val resolved = mutableListOf<String>()
             val all = mutableListOf<CloudStreamPlugin>()
             var lastFailure: String? = null
             for (repo in repos) {
-                val index = normalizeRepositoryUrl(repo)
-                val entries = try {
-                    fetchIndex(index)
-                } catch (e: Exception) {
-                    lastFailure = e.message ?: "Unknown error"
-                    emptyList()
+                var entries = emptyList<CloudStreamPlugin>()
+                var workingIndex: String? = null
+                // A stored repository may be an old, broken index URL (a repository page
+                // without its branch); try every candidate and migrate the entry.
+                for (candidate in repositoryCandidates(repo)) {
+                    entries = try {
+                        fetchIndex(candidate)
+                    } catch (e: Exception) {
+                        lastFailure = e.message ?: "Unknown error"
+                        emptyList()
+                    }
+                    if (entries.isNotEmpty()) {
+                        workingIndex = candidate
+                        break
+                    }
                 }
-                if (entries.isEmpty()) {
-                    lastFailure = lastFailure ?: "No extensions found at $index"
+                if (workingIndex != null) {
+                    resolved.add(workingIndex)
+                    all.addAll(entries)
+                } else {
+                    resolved.add(repo)
+                    lastFailure = lastFailure ?: "No extensions found at $repo"
                 }
-                all.addAll(entries)
+            }
+            if (resolved.isNotEmpty() && resolved.toSet() != repos.toSet()) {
+                PrefManager.setVal(PrefName.CloudStreamExtensionRepos, resolved.toSet())
             }
             // One extension may exist in several repositories; keep the newest build.
             val deduplicated = all
@@ -138,16 +163,23 @@ object CloudStreamRepositoryManager {
         }
     }
 
-    suspend fun addRepository(input: String) {
-        val url = normalizeRepositoryUrl(input)
-        if (url.isBlank()) return
-        val current = repositories
-        if (current.contains(url)) {
-            refresh()
-            return
+    /**
+     * Adds [input] after resolving it to an index that actually lists plugins.
+     * Returns false when no candidate exposes a CloudStream index.
+     */
+    suspend fun addRepository(input: String): Boolean = withContext(Dispatchers.IO) {
+        for (candidate in repositoryCandidates(input)) {
+            val entries = fetchIndex(candidate)
+            if (entries.isNotEmpty()) {
+                val current = repositories
+                if (!current.contains(candidate)) {
+                    PrefManager.setVal(PrefName.CloudStreamExtensionRepos, current + candidate)
+                }
+                refresh()
+                return@withContext true
+            }
         }
-        PrefManager.setVal(PrefName.CloudStreamExtensionRepos, current + url)
-        refresh()
+        false
     }
 
     suspend fun removeRepository(url: String) {

@@ -1216,6 +1216,7 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="ext_mgr_add_repository">Add to %1$s</string>
     <string name="ext_mgr_engine_unsupported">Repositories are not supported for this engine yet.</string>
     <string name="ext_mgr_repository_invalid">Enter a repository URL</string>
+    <string name="ext_mgr_repository_empty">No compatible extensions found at that link. Check the URL and the repository type.</string>
     <string name="ext_mgr_repository_added">Repository added</string>
     <string name="ext_mgr_repository_removed">Repository removed</string>
     <string name="ext_mgr_repository_copied">Repository copied</string>
