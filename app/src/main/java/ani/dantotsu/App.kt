@@ -124,8 +124,9 @@ class App : Application() {
             CloudStreamRepositoryManager.refresh()
         }
         applicationScope.launch {
-            // Extensions of the extension runtime host execute in their own process. The runtime
-            // is optional: without its APK installed the built-in sources keep working.
+            // Aniyomi extensions are executed by the AnymeX runtime, which is loaded into this
+            // process on first use. The runtime is optional: without it the built-in sources keep
+            // working. Sources appear once the runtime reports them, hence the refresh callback.
             ExtensionRuntime.onExtensionsChanged = { AnimeSources.refresh() }
             if (ExtensionRuntime.isEnabled) ExtensionRuntime.connect()
         }

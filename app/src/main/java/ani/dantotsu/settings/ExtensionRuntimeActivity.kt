@@ -1,9 +1,9 @@
 package ani.dantotsu.settings
 
-import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -36,21 +35,22 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import ani.dantotsu.initActivity
 import ani.dantotsu.runtime.ExtensionRuntime
 import ani.dantotsu.themes.ThemeManager
-import io.chibi.bridge.models.RuntimeState
-import io.chibi.bridge.models.Source
+import com.universalruntime.sdk.RuntimeState
 import kotlinx.coroutines.launch
 
 /**
- * Manages the Chibi Extension Runtime: connection state, repositories and the sources that are
- * installed in (or offered by) the runtime host app. Extension code never runs here; this screen
- * only drives the bridge SDK.
+ * Manages the AnymeX extension runtime: connection state, the loaded runtime version and the
+ * sources installed in it.
+ *
+ * Extension code never runs here. It runs inside the unmodified upstream `anymex_runtime_host.apk`
+ * that the runtime loads in this process — the same runtime AnymeX uses, so this screen only drives
+ * the Kotlin SDK on top of it.
  */
 class ExtensionRuntimeActivity : AppCompatActivity() {
 
@@ -71,25 +71,28 @@ class ExtensionRuntimeActivity : AppCompatActivity() {
 
 @Composable
 private fun ExtensionRuntimeScreen(onClose: () -> Unit) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val status by ExtensionRuntime.status.collectAsState()
-    val backend by ExtensionRuntime.backend.collectAsState()
+    val state by ExtensionRuntime.state.collectAsState()
     val sources by ExtensionRuntime.sources.collectAsState()
-    val repositories by ExtensionRuntime.repositories.collectAsState()
-    val catalogue by ExtensionRuntime.available.collectAsState()
     val busy by ExtensionRuntime.busy.collectAsState()
     val message by ExtensionRuntime.message.collectAsState()
 
     var enabled by remember { mutableStateOf(ExtensionRuntime.isEnabled) }
     var query by remember { mutableStateOf("") }
-    var showAddRepository by remember { mutableStateOf(false) }
 
-    val installedIds = remember(sources) { sources.map { it.id }.toSet() }
-    val filteredCatalogue = catalogue.filter { entry ->
-        query.isBlank() ||
-            entry.name.contains(query, ignoreCase = true) ||
-            entry.lang.contains(query, ignoreCase = true)
+    val installExtension = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) scope.launch { ExtensionRuntime.install(uri) }
+    }
+
+    val filtered = remember(sources, query) {
+        if (query.isBlank()) sources
+        else sources.filter { source ->
+            source.name.contains(query, ignoreCase = true) ||
+                source.language.contains(query, ignoreCase = true) ||
+                source.packageName?.contains(query, ignoreCase = true) == true
+        }
     }
 
     Scaffold { padding ->
@@ -114,302 +117,154 @@ private fun ExtensionRuntimeScreen(onClose: () -> Unit) {
                 TextButton(onClick = onClose) { Text("Close") }
             }
 
-            Text(stateLabel(status.state), style = MaterialTheme.typography.titleSmall)
-            Text(
-                text = status.host?.let {
-                    "Runtime ${it.hostVersionName} • protocol ${it.bridgeProtocol}"
-                } ?: "Extensions run in the runtime host app. Install it to enable them here.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            status.error?.message?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall)
-            }
-            backend?.let {
+            Text(stateLabel(state), style = MaterialTheme.typography.titleSmall)
+
+            val ready = state as? RuntimeState.Ready
+            if (ready != null) {
                 Text(
-                    text = "${it.installedCount} installed • ${it.availableCount} available" +
-                        (it.message?.let { detail -> " • $detail" } ?: ""),
+                    text = buildString {
+                        append("AnymeX runtime ${ready.info.artifact.tag}")
+                        ready.info.artifact.versionName?.let { append(" • host $it") }
+                        append(" • ${ready.info.hostMethodCount} methods")
+                    },
                     style = MaterialTheme.typography.bodySmall,
                 )
-            }
-            message?.let {
+            } else if (state is RuntimeState.Failed) {
                 Text(
-                    text = it,
+                    text = (state as RuntimeState.Failed).failure.message ?: "Unknown failure",
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
+                )
+            } else {
+                Text(
+                    text = "The runtime is downloaded once from the pinned upstream release and " +
+                        "then reused from app storage.",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                TextButton(onClick = { ExtensionRuntime.clearMessage() }) { Text("Dismiss") }
             }
 
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    enabled = !busy,
-                    onClick = {
-                        scope.launch {
-                            ExtensionRuntime.connect()
-                            ExtensionRuntime.refresh()
-                        }
-                    },
-                ) {
-                    Text(if (status.state == RuntimeState.READY) "Refresh" else "Connect")
-                }
 
-                OutlinedButton(
-                    onClick = {
-                        val launch = context.packageManager
-                            .getLaunchIntentForPackage(ExtensionRuntime.HOST_PACKAGE)
-                        val intent = launch
-                            ?: Intent(Intent.ACTION_VIEW, Uri.parse(ExtensionRuntime.RUNTIME_RELEASES_URL))
-                        runCatching { context.startActivity(intent) }
-                    },
-                ) {
-                    Text(
-                        if (ExtensionRuntime.isHostInstalled()) "Open runtime" else "Get runtime"
-                    )
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(top = 8.dp),
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Use runtime sources", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        "Runtime sources appear next to the built-in anime sources.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "Enable runtime sources",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
                 Switch(
                     checked = enabled,
-                    onCheckedChange = {
-                        enabled = it
-                        ExtensionRuntime.setEnabled(it)
+                    onCheckedChange = { value ->
+                        enabled = value
+                        ExtensionRuntime.setEnabled(value)
                     },
                 )
             }
 
-            LazyColumn(modifier = Modifier.weight(1f)) {
-                item {
-                    SectionHeader(
-                        title = "Repositories (${repositories.size})",
-                        actionLabel = "Add",
-                        enabled = !busy,
-                        onAction = { showAddRepository = true },
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { scope.launch { ExtensionRuntime.connect() } },
+                    enabled = !busy,
+                ) {
+                    Text(if (ExtensionRuntime.isReady()) "Reconnect" else "Connect")
+                }
+                OutlinedButton(
+                    onClick = { scope.launch { ExtensionRuntime.refresh() } },
+                    enabled = !busy,
+                ) { Text("Refresh") }
+                OutlinedButton(
+                    onClick = {
+                        installExtension.launch(arrayOf("application/vnd.android.package-archive"))
+                    },
+                    enabled = !busy,
+                ) { Text("Install APK") }
+            }
+
+            message?.let { text ->
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.weight(1f),
                     )
+                    TextButton(onClick = { ExtensionRuntime.clearMessage() }) { Text("Dismiss") }
                 }
-                if (repositories.isEmpty()) {
-                    item { EmptyRow("No repository is configured in the runtime.") }
-                }
-                items(repositories, key = { "repo-${it.url}" }) { repository ->
+            }
+
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text("Filter installed sources") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+
+            Text(
+                text = "${filtered.size} of ${sources.size} installed sources",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+
+            LazyColumn(modifier = Modifier.weight(1f)) {
+                items(filtered, key = { it.sourceId + it.packageName }) { source ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = 6.dp),
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                repository.name ?: repository.url,
+                                text = source.name,
                                 style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
                             )
                             Text(
-                                text = repository.url,
+                                text = buildList {
+                                    if (source.language.isNotBlank()) add(source.language)
+                                    source.version?.let { add("v$it") }
+                                    source.packageName?.let { add(it) }
+                                    if (source.isNsfw) add("NSFW")
+                                }.joinToString(" • "),
                                 style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
                             )
                         }
-                        TextButton(
-                            enabled = !busy,
-                            onClick = {
-                                scope.launch { ExtensionRuntime.removeRepository(repository.url) }
-                            },
-                        ) { Text("Remove") }
-                    }
-                    HorizontalDivider()
-                }
-
-                item {
-                    SectionHeader(
-                        title = "Installed sources (${sources.size})",
-                        actionLabel = "Rescan",
-                        enabled = !busy,
-                        onAction = { scope.launch { ExtensionRuntime.reloadSources() } },
-                    )
-                }
-                if (sources.isEmpty()) {
-                    item { EmptyRow("No source is installed in the runtime.") }
-                }
-                items(sources, key = { "installed-${it.id}" }) { source ->
-                    SourceRow(
-                        source = source,
-                        actionLabel = "Remove",
-                        enabled = !busy,
-                        onAction = { scope.launch { ExtensionRuntime.uninstallSource(source) } },
-                        extraLabel = if (source.hasUpdate) "Update" else null,
-                        onExtra = { scope.launch { ExtensionRuntime.updateSource(source) } },
-                    )
-                }
-
-                item {
-                    SectionHeader(
-                        title = "Available (${catalogue.size})",
-                        actionLabel = "Load catalogue",
-                        enabled = !busy,
-                        onAction = { scope.launch { ExtensionRuntime.loadCatalog() } },
-                    )
-                }
-                item {
-                    OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        label = { Text("Filter") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                if (filteredCatalogue.isEmpty()) {
-                    item {
-                        EmptyRow(
-                            if (catalogue.isEmpty()) "Load the catalogue to install sources."
-                            else "No source matches the filter."
-                        )
+                        if (source.packageName != null) {
+                            TextButton(
+                                onClick = { scope.launch { ExtensionRuntime.uninstall(source) } },
+                                enabled = !busy,
+                            ) { Text("Remove") }
+                        }
                     }
                 }
-                items(filteredCatalogue, key = { "available-${it.id}" }) { source ->
-                    SourceRow(
-                        source = source,
-                        actionLabel = if (installedIds.contains(source.id)) "Reinstall" else "Install",
-                        enabled = !busy,
-                        onAction = { scope.launch { ExtensionRuntime.installSource(source) } },
+                item {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "Extensions are executed by the unmodified AnymeX runtime " +
+                            "(AnymeXExtensionRuntimeBridge). Installed APKs live in the folder " +
+                            "the runtime scans; video URLs and headers come straight from its " +
+                            "extractors. Downloads: ${ExtensionRuntime.RUNTIME_RELEASES_URL}",
+                        style = MaterialTheme.typography.bodySmall,
                     )
+                    Spacer(Modifier.height(12.dp))
                 }
             }
         }
     }
-
-    if (showAddRepository) {
-        AddRepositoryDialog(
-            onDismiss = { showAddRepository = false },
-            onAdd = { url ->
-                showAddRepository = false
-                scope.launch { ExtensionRuntime.addRepository(url) }
-            },
-        )
-    }
-}
-
-@Composable
-private fun AddRepositoryDialog(
-    onDismiss: () -> Unit,
-    onAdd: (String) -> Unit,
-) {
-    var url by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add repository") },
-        text = {
-            Column {
-                Text(
-                    "Aniyomi repository index URL.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text("Index URL") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = url.isNotBlank(),
-                onClick = { onAdd(url.trim()) },
-            ) { Text("Add") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        },
-    )
-}
-
-@Composable
-private fun SectionHeader(
-    title: String,
-    actionLabel: String? = null,
-    enabled: Boolean = true,
-    onAction: (() -> Unit)? = null,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 16.dp, bottom = 4.dp),
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f),
-        )
-        if (actionLabel != null && onAction != null) {
-            TextButton(enabled = enabled, onClick = onAction) { Text(actionLabel) }
-        }
-    }
-}
-
-@Composable
-private fun SourceRow(
-    source: Source,
-    actionLabel: String,
-    enabled: Boolean,
-    onAction: () -> Unit,
-    extraLabel: String? = null,
-    onExtra: (() -> Unit)? = null,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(source.name, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                text = buildString {
-                    append(source.version)
-                    source.lang.takeIf { it.isNotBlank() }?.let { append(" • ").append(it) }
-                    source.repo?.takeIf { it.isNotBlank() }?.let { append(" • ").append(it) }
-                },
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        if (extraLabel != null && onExtra != null) {
-            TextButton(enabled = enabled, onClick = onExtra) { Text(extraLabel) }
-        }
-        TextButton(enabled = enabled, onClick = onAction) { Text(actionLabel) }
-    }
-    HorizontalDivider()
-}
-
-@Composable
-private fun EmptyRow(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall,
-        modifier = Modifier.padding(vertical = 8.dp),
-    )
 }
 
 private fun stateLabel(state: RuntimeState): String = when (state) {
-    RuntimeState.UNKNOWN -> "Not connected"
-    RuntimeState.NOT_INSTALLED -> "Runtime host not installed"
-    RuntimeState.INSTALLING -> "Installing the runtime host…"
-    RuntimeState.INSTALLED -> "Runtime host found"
-    RuntimeState.LOADING -> "Loading extensions…"
-    RuntimeState.READY -> "Connected"
-    RuntimeState.ERROR -> "Runtime unavailable"
+    RuntimeState.Disconnected -> "Not connected"
+    is RuntimeState.Preparing -> buildString {
+        append(state.stage)
+        state.progress?.let { append(" ${(it * 100).toInt()}%") }
+    }
+    RuntimeState.LoadingHost -> "Loading the AnymeX runtime"
+    is RuntimeState.Ready -> "Ready"
+    is RuntimeState.Failed -> "Runtime unavailable"
 }
