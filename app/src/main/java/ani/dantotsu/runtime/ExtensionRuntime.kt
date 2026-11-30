@@ -211,6 +211,11 @@ object ExtensionRuntime {
         }
     }
 
+    /** Installs an already downloaded extension APK (e.g. from a repository index). */
+    suspend fun install(apkFile: File) = mutate("Could not install the extension") { runtime ->
+        runtime.extensions.install(apkFile, ExtensionKind.ANIME)
+    }
+
     /** Removes an installed extension package from the runtime's extension folder. */
     suspend fun uninstall(source: ExtensionInfo) =
         mutate("Could not remove ${source.name}") { runtime ->

@@ -83,7 +83,12 @@ class CloudStreamRepositoryBottomSheet : BottomSheetDialogFragment() {
         }
         binding.repositoryInput.error = null
         viewLifecycleOwner.lifecycleScope.launch {
-            CloudStreamRepositoryManager.addRepository(normalized)
+            // Resolve the repository against every branch/index candidate before storing it.
+            val added = CloudStreamRepositoryManager.addRepository(input)
+            if (!added) {
+                binding.repositoryInput.error = getString(R.string.ext_mgr_repository_empty)
+                return@launch
+            }
             repositories = CloudStreamRepositoryManager.repositories.toMutableList()
             adapter?.notifyDataSetChanged()
             updateStatus()

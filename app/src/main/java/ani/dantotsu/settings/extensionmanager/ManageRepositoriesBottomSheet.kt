@@ -24,7 +24,10 @@ import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.snackString
 import com.google.android.material.button.MaterialButton
+import eu.kanade.tachiyomi.extension.api.ExtensionGithubApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * "Manage Repositories" sheet.
@@ -202,13 +205,22 @@ class ManageRepositoriesBottomSheet : BottomSheetDialogFragment() {
         binding.repositoryInputLayout.error = null
 
         if (selectedEngine == ExtensionEngine.CLOUDSTREAM) {
-            val normalized = CloudStreamRepositoryManager.normalizeRepositoryUrl(input)
-            if (!normalized.startsWith("http://") && !normalized.startsWith("https://")) {
+            val candidate = CloudStreamRepositoryManager.normalizeRepositoryUrl(input)
+            if (!candidate.startsWith("http://") && !candidate.startsWith("https://")) {
                 binding.repositoryInputLayout.error = getString(R.string.ext_mgr_repository_invalid)
                 return
             }
             viewLifecycleOwner.lifecycleScope.launch {
-                CloudStreamRepositoryManager.addRepository(normalized)
+                binding.addRepositoryButton.isEnabled = false
+                // Resolves the branch and index file, and only stores a repository that
+                // actually lists CloudStream plugins.
+                val added = CloudStreamRepositoryManager.addRepository(input)
+                binding.addRepositoryButton.isEnabled = true
+                if (!added) {
+                    binding.repositoryInputLayout.error =
+                        getString(R.string.ext_mgr_repository_empty)
+                    return@launch
+                }
                 binding.repositoryInput.setText("")
                 refreshRepositoryList()
                 snackString(getString(R.string.ext_mgr_repository_added))
@@ -222,18 +234,30 @@ class ManageRepositoriesBottomSheet : BottomSheetDialogFragment() {
             binding.repositoryInputLayout.error = getString(R.string.ext_mgr_repository_invalid)
             return
         }
-        val pref = if (selectedType == MediaType.MANGA) {
-            PrefName.MangaExtensionRepos
-        } else {
-            PrefName.AnimeExtensionRepos
+        val mediaType = selectedType
+        viewLifecycleOwner.lifecycleScope.launch {
+            binding.addRepositoryButton.isEnabled = false
+            val valid = withContext(Dispatchers.IO) {
+                runCatching { ExtensionGithubApi().hasCompatibleExtensions(normalized, mediaType) }
+                    .getOrDefault(false)
+            }
+            binding.addRepositoryButton.isEnabled = true
+            if (!valid) {
+                binding.repositoryInputLayout.error = getString(R.string.ext_mgr_repository_empty)
+                return@launch
+            }
+            val pref = if (mediaType == MediaType.MANGA) {
+                PrefName.MangaExtensionRepos
+            } else {
+                PrefName.AnimeExtensionRepos
+            }
+            PrefManager.setVal(pref, PrefManager.getVal<Set<String>>(pref) + normalized)
+            binding.repositoryInput.setText("")
+            refreshRepositoryList()
+            snackString(getString(R.string.ext_mgr_repository_added))
+            onRepositoryChanged?.invoke()
+            addRepositoryRefresh(mediaType)
         }
-        val current = PrefManager.getVal<Set<String>>(pref)
-        PrefManager.setVal(pref, current + normalized)
-        binding.repositoryInput.setText("")
-        refreshRepositoryList()
-        snackString(getString(R.string.ext_mgr_repository_added))
-        onRepositoryChanged?.invoke()
-        addRepositoryRefresh(selectedType)
     }
 
     private fun removeRepository(url: String) {
@@ -259,17 +283,23 @@ class ManageRepositoriesBottomSheet : BottomSheetDialogFragment() {
         onRepositoryChanged?.invoke()
     }
 
+    /**
+     * Normalizes an Aniyomi/Tachiyomi repository into a base URL. The index file and the branch
+     * are resolved by [ExtensionGithubApi], so a GitHub repository page is accepted as well.
+     */
     private fun normalizeAniyomiRepository(input: String): String? {
-        if (input.startsWith("http://") || input.startsWith("https://")) {
-            return input
-                .replace("github.com", "raw.githubusercontent.com")
-                .replace("/blob/", "/")
-                .trimEnd('/')
+        var value = input.trim()
+        if (value.isEmpty()) return null
+        value = value.replace("github.com", "raw.githubusercontent.com")
+            .replace("/blob/", "/")
+            .trimEnd('/')
+        if (!value.startsWith("http://") && !value.startsWith("https://")) {
+            val parts = value.split("/").filter { it.isNotBlank() }
+            if (parts.size !in 2..3) return null
+            val branch = parts.getOrNull(2) ?: "repo"
+            return "https://raw.githubusercontent.com/${parts[0]}/${parts[1]}/$branch"
         }
-        val parts = input.split("/").filter { it.isNotBlank() }
-        if (parts.size !in 2..3) return null
-        val branch = parts.getOrNull(2) ?: "repo"
-        return "https://raw.githubusercontent.com/${parts[0]}/${parts[1]}/$branch/index.min.json"
+        return value
     }
 
     private inner class RepositoryAdapter : RecyclerView.Adapter<RepositoryHolder>() {
