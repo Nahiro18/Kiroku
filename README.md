@@ -92,20 +92,25 @@ cd Kiroku
 
 ## 🧩 Extension Runtime <a name="extension-runtime"></a>
 
-Aniyomi extensions are never loaded into Kiroku's process. They run inside the separate
-[Chibi Extension Runtime host](https://github.com/saizenasato/ChibiExtensionRuntimeBridge/releases/latest)
-APK (`io.chibi.runtimehost`), and Kiroku talks to it through the vendored bridge SDK.
+Kiroku runs Aniyomi extensions on the **same runtime as AnymeX**: the unmodified
+[AnymeXExtensionRuntimeBridge](https://github.com/RyanYuuki/AnymeXExtensionRuntimeBridge) host
+(`anymex_runtime_host.apk`). Kiroku loads that APK in-process through the Kotlin SDK in
+[`runtime/`](runtime/README.generated.md) (generated from
+[universal-anymex-kotlin](https://github.com/rho0908A/universal-anymex-kotlin)), which is the native
+counterpart of AnymeX's Flutter plugin. Extension code, extractors and their network stack stay
+inside that runtime — Kiroku only translates models.
 
-1. Install the runtime host APK from its
-   [releases page](https://github.com/saizenasato/ChibiExtensionRuntimeBridge/releases/latest),
-   or tap **Get runtime** in Kiroku.
-2. Open **Settings → Extensions → Extension runtime**.
-3. Leave **Use runtime sources** enabled, then add a repository index URL with **Add** and
-   install the sources you want from the catalogue.
+1. Open **Settings → Extensions → Extension runtime**.
+2. Leave **Enable runtime sources** on and tap **Connect**. The pinned runtime is downloaded once
+   (SHA-256 verified) and cached; later starts reuse it.
+3. Install extension APKs with **Install APK**, or let the runtime pick up packages already
+   installed on the device.
 4. Installed sources appear in the anime source list next to the built-in CloudStream sources.
 
-The same screen shows connection and backend status, updates or removes installed sources, and
-rescans extension packages. Without the runtime host the built-in sources keep working unchanged.
+The same screen shows the loaded runtime version, installs and removes extensions, and filters the
+installed sources. Video URLs, headers, subtitle and audio tracks are handed to the player exactly
+as the runtime's extractors produced them — nothing is proxied or re-extracted. Without the runtime
+the built-in sources keep working unchanged.
 
 ## 🎯 Features
 

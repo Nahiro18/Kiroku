@@ -3,37 +3,36 @@ package ani.dantotsu.parsers
 import ani.dantotsu.FileUrl
 import ani.dantotsu.runtime.ExtensionRuntime
 import ani.dantotsu.util.Logger
+import com.universalruntime.core.model.Episode as RuntimeEpisode
+import com.universalruntime.core.model.ExtensionInfo
+import com.universalruntime.core.model.MediaItem
+import com.universalruntime.core.model.VideoSource
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video as AniyomiVideo
-import io.chibi.bridge.models.Episode as RuntimeEpisode
-import io.chibi.bridge.models.Media
-import io.chibi.bridge.models.Source
-import io.chibi.bridge.models.Video as RuntimeVideo
 import kotlinx.coroutines.CancellationException
 import okhttp3.Headers
 
 /**
- * Exposes a source installed in the Chibi Extension Runtime as a Kiroku [AnimeParser], so runtime
+ * Exposes a source installed in the AnymeX extension runtime as a Kiroku [AnimeParser], so runtime
  * extensions behave like every other anime source.
  *
- * The runtime host owns the extension code and its network stack; this class only translates Kiroku
- * models to the bridge protocol and back.
+ * The runtime owns the extension code and its network stack; this class only translates Kiroku
+ * models into runtime calls and the returned maps into Kiroku models. Video URLs and their headers
+ * are handed to the player exactly as the runtime's extractors produced them — nothing is proxied.
  */
-class BridgeAnimeParser(private val source: Source) : AnimeParser() {
-
-    private val sourceId: String = source.id
+class BridgeAnimeParser(private val source: ExtensionInfo) : AnimeParser() {
 
     override val name: String = source.name
     override val saveName: String = "Runtime: $name"
     override val hostUrl: String = source.baseUrl
     override val isNSFW: Boolean = source.isNsfw
-    override val language: String = source.lang.takeIf { it.isNotBlank() } ?: "English"
+    override val language: String = source.language.takeIf { it.isNotBlank() } ?: "English"
     override val allowsPreloading: Boolean = false
 
     override suspend fun search(query: String): List<ShowResponse> = guarded("search", emptyList()) {
-        ExtensionRuntime.search(sourceId, query).list.mapNotNull { media -> media.toShowResponse() }
+        ExtensionRuntime.search(source, query).items.mapNotNull { media -> media.toShowResponse() }
     }
 
     override suspend fun loadEpisodes(
@@ -41,7 +40,7 @@ class BridgeAnimeParser(private val source: Source) : AnimeParser() {
         extra: Map<String, String>?,
         sAnime: SAnime,
     ): List<Episode> = guarded("episodes", emptyList()) {
-        ExtensionRuntime.detail(sourceId, Media(url = animeLink))
+        ExtensionRuntime.detail(source, MediaItem(url = animeLink, title = sAnime.title))
             .episodes
             .mapIndexedNotNull { index, episode -> episode.toEpisode(index) }
     }
@@ -51,8 +50,10 @@ class BridgeAnimeParser(private val source: Source) : AnimeParser() {
         extra: Map<String, String>?,
         sEpisode: SEpisode,
     ): List<VideoServer> = guarded("streams", emptyList()) {
-        ExtensionRuntime.videos(sourceId, RuntimeEpisode(url = episodeLink))
-            .mapNotNull { video -> video.toVideoServer() }
+        ExtensionRuntime.videos(
+            source,
+            RuntimeEpisode(url = episodeLink, name = sEpisode.name, number = sEpisode.episode_number),
+        ).mapNotNull { video -> video.toVideoServer() }
     }
 
     override suspend fun getVideoExtractor(server: VideoServer): VideoExtractor =
@@ -71,28 +72,28 @@ class BridgeAnimeParser(private val source: Source) : AnimeParser() {
         fallback
     }
 
-    private fun Media.toShowResponse(): ShowResponse? {
-        val link = url?.takeIf { it.isNotBlank() } ?: return null
+    private fun MediaItem.toShowResponse(): ShowResponse? {
+        val link = url.takeIf { it.isNotBlank() } ?: return null
         return ShowResponse(
-            name = title?.takeIf { it.isNotBlank() } ?: link,
+            name = title.takeIf { it.isNotBlank() } ?: link,
             link = link,
             coverUrl = FileUrl(cover.orEmpty(), emptyMap()),
         )
     }
 
     private fun RuntimeEpisode.toEpisode(index: Int): Episode? {
-        val link = url?.takeIf { it.isNotBlank() }
-            ?: name?.takeIf { it.isNotBlank() }
+        val link = url.takeIf { it.isNotBlank() }
+            ?: name.takeIf { it.isNotBlank() }
             ?: return null
-        val number = episodeNumber.takeIf { it.isNotBlank() } ?: (index + 1).toString()
-        val episodeName = name?.takeIf { it.isNotBlank() }
+        val number = number?.takeIf { it > 0f }?.toString() ?: (index + 1).toString()
+        val episodeName = name.takeIf { it.isNotBlank() }
         return Episode(
             number = number,
             link = link,
             title = episodeName ?: "Episode $number",
-            thumbnail = FileUrl.get(thumbnail),
+            thumbnail = FileUrl.get(null),
             description = description,
-            isFiller = filler ?: false,
+            isFiller = false,
             sEpisode = SEpisode.create().apply {
                 this.url = link
                 this.name = episodeName ?: "Episode $number"
@@ -101,13 +102,13 @@ class BridgeAnimeParser(private val source: Source) : AnimeParser() {
         )
     }
 
-    private fun RuntimeVideo.toVideoServer(): VideoServer? {
+    private fun VideoSource.toVideoServer(): VideoServer? {
         val link = url.takeIf { it.isNotBlank() } ?: return null
-        val headerMap = headers.orEmpty()
+        val headerMap = headers
         val resolution = Regex("""\d+""").find(quality)?.value?.toIntOrNull()
             ?.takeIf { it in 1..4320 }
-        val label = title?.takeIf { it.isNotBlank() }
-            ?: quality.takeIf { it.isNotBlank() }
+        val label = title.takeIf { it.isNotBlank() && it != "Default" }
+            ?: quality.takeIf { it.isNotBlank() && it != "Default" }
             ?: "Runtime"
         val subtitleTracks = subtitles.mapNotNull { track ->
             val file = track.file?.takeIf { it.isNotBlank() } ?: return@mapNotNull null

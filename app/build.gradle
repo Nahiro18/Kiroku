@@ -37,8 +37,8 @@ android {
         applicationId "app.redantotsu.asr"
         minSdk 26
         targetSdk 36
-        versionName "1.3.2"
-        versionCode 100003002
+        versionName "1.3.3"
+        versionCode 100003003
         signingConfig hasReleaseSigning ? signingConfigs.release : signingConfigs.debug
 
     }
@@ -63,7 +63,7 @@ android {
         alpha {
             // applicationIdSuffix ".beta" // Removed to match exact Firebase package
             versionNameSuffix ""
-            // Library modules (including the vendored bridge modules) ship debug and release only.
+            // Library modules (including the generated runtime-sdk module) ship debug and release only.
             matchingFallbacks = ['release']
             manifestPlaceholders.icon_placeholder = "@mipmap/ic_launcher"
             manifestPlaceholders.icon_placeholder_round = "@mipmap/ic_launcher_round"
@@ -212,8 +212,8 @@ dependencies {
 //  TensorFlow Lite (anime person detector for image-based search)
     implementation 'org.tensorflow:tensorflow-lite:2.16.1'
 
-//  Chibi extension runtime bridge: executes Aniyomi extensions out of process
-    implementation project(':bridge-sdk')
+//  AnymeX extension runtime SDK: loads the unmodified upstream runtime and translates its models
+    implementation project(':runtime-sdk')
 
 //  CloudStream extension runtime (real library + API models used by .cs3 plugins)
     implementation('com.github.recloudstream.cloudstream:library-android:v4.7.0') {
