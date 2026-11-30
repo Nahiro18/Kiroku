@@ -5,6 +5,14 @@
     <item name="home_fragment_container" type="id" />
     <item name="manga_fragment_container" type="id" />
     
+    <!-- Kept for the legacy extension fragments that still reference the old screen. -->
+    <item name="languageselect" type="id" />
+    <item name="fragmentExtensionsContainer" type="id" />
+    <item name="extensions" type="id" />
+    <item name="searchView" type="id" />
+    <item name="tabLayout" type="id" />
+    <item name="viewPager" type="id" />
+
     <!-- Offline fragment container IDs -->
     <item name="offline_anime_fragment_container" type="id" />
     <item name="offline_home_fragment_container" type="id" />

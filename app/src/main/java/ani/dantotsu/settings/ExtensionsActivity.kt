@@ -1,208 +1,729 @@
 package ani.dantotsu.settings
 
-import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.os.Bundle
-import android.text.Editable
-import android.text.TextWatcher
+import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
-import android.widget.AutoCompleteTextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
-import androidx.fragment.app.Fragment
-import androidx.viewpager2.adapter.FragmentStateAdapter
-import androidx.viewpager2.widget.ViewPager2
+import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
 import ani.dantotsu.R
+import ani.dantotsu.cloudstream.CloudStreamExtensionManager
+import ani.dantotsu.cloudstream.CloudStreamRepositoryManager
 import ani.dantotsu.databinding.ActivityExtensionsBinding
 import ani.dantotsu.initActivity
-import ani.dantotsu.media.MediaType
 import ani.dantotsu.navBarHeight
-import ani.dantotsu.others.AndroidBug5497Workaround
 import ani.dantotsu.others.LanguageMapper
-import ani.dantotsu.parsers.ParserTestActivity
+import ani.dantotsu.others.LanguageMapper.Companion.getLanguageName
+import ani.dantotsu.parsers.AnimeSources
+import ani.dantotsu.parsers.MangaSources
+import ani.dantotsu.parsers.novel.NovelExtensionManager
+import ani.dantotsu.runtime.ExtensionRuntime
+import ani.dantotsu.settings.extensionmanager.ExtensionEngine
+import ani.dantotsu.settings.extensionmanager.ExtensionItem
+import ani.dantotsu.settings.extensionmanager.ExtensionManagerAdapter
+import ani.dantotsu.settings.extensionmanager.ExtensionRow
+import ani.dantotsu.settings.extensionmanager.ExtensionsQuickGuideBottomSheet
+import ani.dantotsu.settings.extensionmanager.ManageEnginesBottomSheet
+import ani.dantotsu.settings.extensionmanager.ManageRepositoriesBottomSheet
+import ani.dantotsu.settings.extensionprefs.MangaSourcePreferencesFragment
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
+import ani.dantotsu.snackString
 import ani.dantotsu.statusBarHeight
 import ani.dantotsu.themes.ThemeManager
 import ani.dantotsu.util.customAlertDialog
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.tabs.TabLayout
-import com.google.android.material.tabs.TabLayoutMediator
-import java.util.Locale
+import eu.kanade.tachiyomi.extension.manga.MangaExtensionManager
+import eu.kanade.tachiyomi.extension.manga.model.MangaExtension
+import eu.kanade.tachiyomi.source.ConfigurableSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import rx.android.schedulers.AndroidSchedulers
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
+/**
+ * Sources screen (Extensions & Catalogs).
+ *
+ * Replaces the old four-tab extension browser with a single screen that switches between
+ * installed and available extensions, filters by engine and language, groups the entries by
+ * language and exposes the engine/repository managers in bottom sheets.
+ */
 class ExtensionsActivity : AppCompatActivity() {
-    lateinit var binding: ActivityExtensionsBinding
+
+    private enum class Tab { ANIME, MANGA, NOVEL }
+
+    private lateinit var binding: ActivityExtensionsBinding
+    private val mangaExtensionManager: MangaExtensionManager = Injekt.get()
+    private val novelExtensionManager: NovelExtensionManager = Injekt.get()
+
+    private val adapter = ExtensionManagerAdapter { section ->
+        val key = sectionKey(section.title)
+        if (!collapsedSections.add(key)) collapsedSections.remove(key)
+        rebuild()
+    }
+
+    private var currentTab = Tab.ANIME
+    private var showInstalled = true
+    private var engineFilter: ExtensionEngine? = null
+    private var languageFilter: String? = null
+    private var searchQuery: String = ""
+    private val collapsedSections = mutableSetOf<String>()
+    private var novelTabVisible = false
+    private var updatingTabs = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         ThemeManager(this).applyTheme()
+        initActivity(this)
         binding = ActivityExtensionsBinding.inflate(layoutInflater)
         setContentView(binding.root)
-        initActivity(this)
-        binding.extensionsBack.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
-        AndroidBug5497Workaround.assistActivity(this) {
-            if (it) {
-                binding.searchView.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                    bottomMargin = statusBarHeight
-                }
-            } else {
-                binding.searchView.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                    bottomMargin = statusBarHeight + navBarHeight
-                }
-            }
-        }
 
-        binding.searchView.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-            bottomMargin = statusBarHeight + navBarHeight
-        }
-
-        binding.testButton.setOnClickListener {
-            ContextCompat.startActivity(
-                this,
-                Intent(this, ParserTestActivity::class.java),
-                null
-            )
-        }
-
-        val tabLayout = findViewById<TabLayout>(R.id.tabLayout)
-        val viewPager = findViewById<ViewPager2>(R.id.viewPager)
-        viewPager.offscreenPageLimit = 1
-
-        viewPager.adapter = object : FragmentStateAdapter(this) {
-            override fun getItemCount(): Int = 4
-
-            override fun createFragment(position: Int): Fragment {
-                return when (position) {
-                    0 -> InstalledMangaExtensionsFragment()
-                    1 -> MangaExtensionsFragment()
-                    2 -> InstalledNovelExtensionsFragment()
-                    3 -> NovelExtensionsFragment()
-                    else -> MangaExtensionsFragment()
-                }
-            }
-
-        }
-
-        val searchView: AutoCompleteTextView = findViewById(R.id.searchViewText)
-
-        tabLayout.addOnTabSelectedListener(
-            object : TabLayout.OnTabSelectedListener {
-                override fun onTabSelected(tab: TabLayout.Tab) {
-                    searchView.setText("")
-                    searchView.clearFocus()
-                    tabLayout.clearFocus()
-                    if (tab.text?.contains("Installed") == true) binding.languageselect.visibility =
-                        View.GONE
-                    else binding.languageselect.visibility = View.VISIBLE
-                    viewPager.updateLayoutParams<ViewGroup.LayoutParams> {
-                        height = ViewGroup.LayoutParams.MATCH_PARENT
-                    }
-
-                    if (tab.text?.contains("Manga") == true) {
-                        generateRepositoryButton(MediaType.MANGA)
-                    }
-                    if (tab.text?.contains("Novels") == true) {
-                        generateRepositoryButton(MediaType.NOVEL)
-                    }
-                }
-
-                override fun onTabUnselected(tab: TabLayout.Tab) {
-                    viewPager.updateLayoutParams<ViewGroup.LayoutParams> {
-                        height = ViewGroup.LayoutParams.MATCH_PARENT
-                    }
-                    tabLayout.clearFocus()
-                }
-
-                override fun onTabReselected(tab: TabLayout.Tab) {
-                    viewPager.updateLayoutParams<ViewGroup.LayoutParams> {
-                        height = ViewGroup.LayoutParams.MATCH_PARENT
-                    }
-                    // Do nothing
-                }
-            }
-        )
-
-        TabLayoutMediator(tabLayout, viewPager) { tab, position ->
-            tab.text = when (position) {
-                0 -> "Installed Manga"
-                1 -> "Available Manga"
-                2 -> "Installed Novels"
-                3 -> "Available Novels"
-                else -> null
-            }
-        }.attach()
-
-
-        searchView.addTextChangedListener(object : TextWatcher {
-            override fun afterTextChanged(s: Editable?) {
-            }
-
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {
-            }
-
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                val currentFragment =
-                    supportFragmentManager.findFragmentByTag("f${viewPager.currentItem}")
-                if (currentFragment is SearchQueryHandler) {
-                    currentFragment.updateContentBasedOnQuery(s?.toString()?.trim())
-                }
-            }
-        })
-
-        initActivity(this)
-        binding.languageselect.setOnClickListener {
-            val languageOptions =
-                LanguageMapper.Companion.Language.entries.map { entry ->
-                    entry.name.lowercase().replace("_", " ")
-                        .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
-                }.toTypedArray()
-            val listOrder: String = PrefManager.getVal(PrefName.LangSort)
-            val index = LanguageMapper.Companion.Language.entries.toTypedArray()
-                .indexOfFirst { it.code == listOrder }
-            customAlertDialog().apply {
-                setTitle("Language")
-                singleChoiceItems(languageOptions, index) { selected ->
-                    PrefManager.setVal(
-                        PrefName.LangSort,
-                        LanguageMapper.Companion.Language.entries[selected].code
-                    )
-                    val currentFragment =
-                        supportFragmentManager.findFragmentByTag("f${viewPager.currentItem}")
-                    if (currentFragment is SearchQueryHandler) {
-                        currentFragment.notifyDataChanged()
-                    }
-                }
-                show()
-            }
-        }
-        binding.settingsContainer.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+        binding.contentRoot.updateLayoutParams<ViewGroup.MarginLayoutParams> {
             topMargin = statusBarHeight
             bottomMargin = navBarHeight
         }
+
+        binding.extensionsRecyclerView.layoutManager = LinearLayoutManager(this)
+        binding.extensionsRecyclerView.adapter = adapter
+
+        binding.extensionsBack.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
+        binding.headerReposButton.setOnClickListener { showRepositories() }
+        binding.headerInfoButton.setOnClickListener { showQuickGuide() }
+
+        setupSegments()
+        setupFilterButtons()
+        setupTabs()
+        setupSearch()
+        setupBottomActions()
+
+        observeExtensionSources()
+        rebuild()
     }
 
-    private fun generateRepositoryButton(type: MediaType) {
-        binding.openSettingsButton.setOnClickListener {
-            showAniyomiRepositories(type)
+    // ------------------------------------------------------------ setup
+
+    private fun setupSegments() {
+        binding.segmentGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            val installed = checkedId == R.id.segmentInstalled
+            if (installed == showInstalled) return@addOnButtonCheckedListener
+            showInstalled = installed
+            ensureCatalogLoaded()
+            rebuild()
         }
     }
 
-    private fun showAniyomiRepositories(type: MediaType) {
-        val repos: Set<String> = when (type) {
-            MediaType.ANIME -> emptySet()
-            MediaType.MANGA -> PrefManager.getVal(PrefName.MangaExtensionRepos)
-            MediaType.NOVEL -> PrefManager.getVal(PrefName.NovelExtensionRepos)
+    private fun setupFilterButtons() {
+        binding.engineFilterButton.setOnClickListener { showEngineFilter() }
+        binding.languageFilterButton.setOnClickListener { showLanguageFilter() }
+    }
+
+    private fun setupTabs() {
+        with(binding.contentTabs) {
+            removeAllTabs()
+            addTab(newTab().setText(R.string.ext_mgr_anime))
+            addTab(newTab().setText(R.string.ext_mgr_manga))
+            addTab(newTab().setText(R.string.ext_mgr_novel))
+            addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+                override fun onTabSelected(tab: TabLayout.Tab) {
+                    if (updatingTabs) return
+                    val selected = when (tab.position) {
+                        1 -> Tab.MANGA
+                        2 -> Tab.NOVEL
+                        else -> Tab.ANIME
+                    }
+                    if (selected == currentTab) return
+                    currentTab = selected
+                    languageFilter = null
+                    ensureCatalogLoaded()
+                    rebuild()
+                }
+
+                override fun onTabUnselected(tab: TabLayout.Tab) = Unit
+                override fun onTabReselected(tab: TabLayout.Tab) = Unit
+            })
         }
-        AddRepositoryBottomSheet.newInstance(
-            type,
-            repos.toList(),
-            AddRepositoryBottomSheet::addRepo,
-            AddRepositoryBottomSheet::removeRepo
-        ).show(supportFragmentManager, "add_repo")
+    }
+
+    private fun setupSearch() {
+        binding.searchFab.setOnClickListener { setSearchVisible(true) }
+        binding.closeSearchButton.setOnClickListener { setSearchVisible(false) }
+        binding.searchInput.doAfterTextChanged { editable ->
+            searchQuery = editable?.toString()?.trim().orEmpty()
+            rebuild()
+        }
+    }
+
+    private fun setupBottomActions() {
+        binding.manageEnginesButton.setOnClickListener {
+            ManageEnginesBottomSheet.newInstance { rebuild() }
+                .show(supportFragmentManager, "manage_engines")
+        }
+        binding.manageReposButton.setOnClickListener { showRepositories() }
+    }
+
+    private fun setSearchVisible(visible: Boolean) {
+        binding.searchBar.isVisible = visible
+        binding.searchFab.isVisible = !visible
+        if (visible) {
+            binding.searchInput.requestFocus()
+            binding.searchInput.showKeyboard()
+        } else {
+            binding.searchInput.setText("")
+            binding.searchInput.hideKeyboard()
+            searchQuery = ""
+        }
+    }
+
+    private fun observeExtensionSources() {
+        lifecycleScope.launch {
+            mangaExtensionManager.installedExtensionsFlow.collect { rebuild() }
+        }
+        lifecycleScope.launch {
+            mangaExtensionManager.availableExtensionsFlow.collect { rebuild() }
+        }
+        lifecycleScope.launch {
+            novelExtensionManager.installedExtensionsFlow.collect { rebuild() }
+        }
+        lifecycleScope.launch {
+            novelExtensionManager.availableExtensionsFlow.collect { rebuild() }
+        }
+        lifecycleScope.launch {
+            ExtensionRuntime.sources.collect { rebuild() }
+        }
+        lifecycleScope.launch {
+            CloudStreamExtensionManager.installed.collect { rebuild() }
+        }
+        lifecycleScope.launch {
+            CloudStreamRepositoryManager.available.collect { rebuild() }
+        }
+    }
+
+    // ------------------------------------------------------- data lists
+
+    private fun itemsFor(tab: Tab, installed: Boolean): List<ExtensionItem> = when (tab) {
+        Tab.ANIME -> if (installed) animeInstalled() else animeAvailable()
+        Tab.MANGA -> if (installed) mangaInstalled() else mangaAvailable()
+        Tab.NOVEL -> if (installed) novelInstalled() else novelAvailable()
+    }
+
+    private fun animeInstalled(): List<ExtensionItem> = buildList {
+        if (ExtensionRuntime.isEnabled) {
+            ExtensionRuntime.sources.value.forEach { source ->
+                add(
+                    ExtensionItem(
+                        key = "runtime:${source.packageName ?: source.sourceId}",
+                        name = source.name,
+                        version = source.version?.takeIf { it.isNotBlank() }?.let { "v$it" }.orEmpty(),
+                        language = source.language,
+                        engine = ExtensionEngine.TACHIYOMI,
+                        installed = true,
+                        iconUrl = source.iconUrl,
+                        updateAvailable = source.hasUpdate,
+                        onRemove = {
+                            lifecycleScope.launch {
+                                ExtensionRuntime.uninstall(source)
+                                rebuild()
+                            }
+                        },
+                    )
+                )
+            }
+        }
+        CloudStreamExtensionManager.installed.value.forEach { plugin ->
+            add(
+                ExtensionItem(
+                    key = "cloudstream:${plugin.internalName}",
+                    name = plugin.displayName,
+                    version = "v${plugin.version}",
+                    language = plugin.language,
+                    engine = ExtensionEngine.CLOUDSTREAM,
+                    installed = true,
+                    iconUrl = plugin.iconUrl,
+                    onRemove = {
+                        lifecycleScope.launch {
+                            CloudStreamExtensionManager.uninstall(plugin.internalName)
+                            snackString(getString(R.string.ext_mgr_removed, plugin.displayName))
+                            rebuild()
+                        }
+                    },
+                )
+            )
+        }
+    }
+
+    private fun animeAvailable(): List<ExtensionItem> {
+        val installed = CloudStreamExtensionManager.installed.value
+            .map { it.internalName.lowercase() }
+            .toSet()
+        return CloudStreamRepositoryManager.available.value
+            .filterNot { installed.contains(it.internalName.lowercase()) }
+            .map { plugin ->
+                ExtensionItem(
+                    key = "cloudstream-available:${plugin.internalName}",
+                    name = plugin.displayName,
+                    version = "v${plugin.version}",
+                    language = plugin.language,
+                    engine = ExtensionEngine.CLOUDSTREAM,
+                    installed = false,
+                    iconUrl = plugin.iconUrl,
+                    onInstall = {
+                        snackString(getString(R.string.ext_mgr_installing, plugin.displayName))
+                        lifecycleScope.launch {
+                            val result = CloudStreamExtensionManager.install(plugin)
+                            snackString(
+                                result.fold(
+                                    onSuccess = {
+                                        getString(R.string.ext_mgr_installed_ok, plugin.displayName)
+                                    },
+                                    onFailure = {
+                                        getString(R.string.ext_mgr_install_failed, plugin.displayName)
+                                    },
+                                )
+                            )
+                            rebuild()
+                        }
+                    },
+                )
+            }
+    }
+
+    private fun mangaInstalled(): List<ExtensionItem> =
+        mangaExtensionManager.installedExtensionsFlow.value.map { extension ->
+            ExtensionItem(
+                key = "manga:${extension.pkgName}",
+                name = extension.name,
+                version = "v${extension.versionName}",
+                language = extension.lang,
+                engine = ExtensionEngine.TACHIYOMI,
+                installed = true,
+                icon = extension.icon,
+                pinned = MangaSources.pinnedMangaSources.contains(extension.name),
+                updateAvailable = extension.hasUpdate,
+                onTogglePin = { toggleMangaPin(extension.name) },
+                onRemove = { confirmUninstall(extension.name) { uninstallManga(extension) } },
+                onConfigure = { openMangaPreferences(extension) },
+            )
+        }
+
+    private fun mangaAvailable(): List<ExtensionItem> {
+        val installed = mangaExtensionManager.installedExtensionsFlow.value
+            .map { it.pkgName }
+            .toSet()
+        return mangaExtensionManager.availableExtensionsFlow.value
+            .filterNot { installed.contains(it.pkgName) }
+            .map { extension ->
+                ExtensionItem(
+                    key = "manga-available:${extension.pkgName}",
+                    name = extension.name,
+                    version = "v${extension.versionName}",
+                    language = extension.lang,
+                    engine = ExtensionEngine.TACHIYOMI,
+                    installed = false,
+                    iconUrl = extension.iconUrl,
+                    onInstall = { installManga(extension) },
+                )
+            }
+    }
+
+    private fun novelInstalled(): List<ExtensionItem> =
+        novelExtensionManager.installedExtensionsFlow.value.map { extension ->
+            ExtensionItem(
+                key = "novel:${extension.pkgName}",
+                name = extension.name,
+                version = "v${extension.versionName}",
+                language = "all",
+                engine = ExtensionEngine.TACHIYOMI,
+                installed = true,
+                icon = extension.icon,
+                updateAvailable = extension.hasUpdate,
+                onRemove = { confirmUninstall(extension.name) { uninstallNovel(extension) } },
+            )
+        }
+
+    private fun novelAvailable(): List<ExtensionItem> {
+        val installed = novelExtensionManager.installedExtensionsFlow.value
+            .map { it.pkgName }
+            .toSet()
+        return novelExtensionManager.availableExtensionsFlow.value
+            .filterNot { installed.contains(it.pkgName) }
+            .map { extension ->
+                ExtensionItem(
+                    key = "novel-available:${extension.pkgName}",
+                    name = extension.name,
+                    version = "v${extension.versionName}",
+                    language = "all",
+                    engine = ExtensionEngine.TACHIYOMI,
+                    installed = false,
+                    iconUrl = extension.iconUrl,
+                    onInstall = { installNovel(extension) },
+                )
+            }
+    }
+
+    // ---------------------------------------------------------- rebuild
+
+    private fun rebuild() {
+        if (!::binding.isInitialized) return
+        updateNovelTab()
+
+        val allItems = itemsFor(currentTab, showInstalled)
+        val visibleItems = allItems
+            .filter { it.engine.isEnabled }
+            .filter { engineFilter == null || it.engine == engineFilter }
+            .filter { languageFilter == null || it.language.ifBlank { "all" } == languageFilter }
+            .filter { searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true) }
+            .sortedBy { it.name.lowercase() }
+
+        adapter.submit(buildRows(visibleItems))
+        binding.extensionsRecyclerView.isVisible = visibleItems.isNotEmpty()
+        binding.emptyState.isVisible = visibleItems.isEmpty()
+        updateEmptyState()
+        updateSegmentLabels()
+        styleSegments()
+        updateTabBadges()
+        updateFilterLabels()
+    }
+
+    private fun buildRows(items: List<ExtensionItem>): List<ExtensionRow> {
+        if (items.isEmpty()) return emptyList()
+        val grouped = items.groupBy { it.language.ifBlank { "all" }.lowercase() }
+        val orderedLanguages = grouped.keys.sortedWith(
+            compareBy<String> { it != "all" }.thenBy { it }
+        )
+        val rows = mutableListOf<ExtensionRow>()
+        orderedLanguages.forEach { language ->
+            val entries = grouped[language].orEmpty().sortedBy { it.name.lowercase() }
+            val title = if (language == "all") {
+                getString(R.string.ext_mgr_all_languages_short)
+            } else {
+                language.uppercase()
+            }
+            val collapsed = collapsedSections.contains(sectionKey(title))
+            rows.add(ExtensionRow.Section(title, entries.size, collapsed))
+            if (!collapsed) {
+                entries.forEach { rows.add(ExtensionRow.Entry(it)) }
+            }
+        }
+        return rows
+    }
+
+    private fun sectionKey(title: String) = "${currentTab.name}:$title"
+
+    private fun updateNovelTab() {
+        val hasNovels = novelExtensionManager.installedExtensionsFlow.value.isNotEmpty() ||
+            novelExtensionManager.availableExtensionsFlow.value.isNotEmpty()
+        if (hasNovels == novelTabVisible) return
+        novelTabVisible = hasNovels
+        updatingTabs = true
+        binding.contentTabs.getTabAt(TAB_NOVEL)?.view?.isVisible = hasNovels
+        if (!hasNovels && currentTab == Tab.NOVEL) {
+            currentTab = Tab.ANIME
+            binding.contentTabs.selectTab(binding.contentTabs.getTabAt(TAB_ANIME))
+        }
+        updatingTabs = false
+    }
+
+    private fun updateSegmentLabels() {
+        val installedCount = itemsFor(currentTab, installed = true).size
+        val availableCount = itemsFor(currentTab, installed = false).size
+        binding.segmentInstalled.text = getString(R.string.ext_mgr_installed_count, installedCount)
+        binding.segmentAvailable.text =
+            getString(R.string.ext_mgr_available_count, availableCount)
+    }
+
+    private fun styleSegments() {
+        styleSegment(binding.segmentInstalled, showInstalled)
+        styleSegment(binding.segmentAvailable, !showInstalled)
+    }
+
+    private fun styleSegment(button: MaterialButton, selected: Boolean) {
+        val primary = themeColor(com.google.android.material.R.attr.colorPrimary)
+        val onPrimary = themeColor(com.google.android.material.R.attr.colorOnPrimary)
+        val onSurface = themeColor(com.google.android.material.R.attr.colorOnSurface)
+        val outline = themeColor(com.google.android.material.R.attr.colorOutline)
+        if (selected) {
+            button.backgroundTintList = ColorStateList.valueOf(primary)
+            button.setTextColor(onPrimary)
+            button.iconTint = ColorStateList.valueOf(onPrimary)
+            button.strokeWidth = 0
+        } else {
+            button.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+            button.setTextColor(onSurface)
+            button.iconTint = ColorStateList.valueOf(onSurface)
+            button.strokeColor = ColorStateList.valueOf(outline)
+            button.strokeWidth = (1 * resources.displayMetrics.density).toInt()
+        }
+    }
+
+    private fun updateFilterLabels() {
+        binding.engineFilterButton.text =
+            engineFilter?.label ?: getString(R.string.ext_mgr_all_engines)
+        binding.languageFilterButton.text =
+            languageFilter?.uppercase() ?: getString(R.string.ext_mgr_all_languages)
+    }
+
+    private fun updateEmptyState() {
+        binding.emptyTitle.setText(
+            if (showInstalled) R.string.ext_mgr_empty_title else R.string.ext_mgr_empty_available_title
+        )
+        binding.emptyDescription.setText(
+            if (showInstalled) R.string.ext_mgr_empty_desc else R.string.ext_mgr_empty_available_desc
+        )
+        val actionLabel = if (showInstalled) R.string.ext_mgr_get_catalog else R.string.ext_mgr_manage_repos
+        binding.emptyActionButton.text = getString(actionLabel)
+        binding.emptyActionButton.setIconResource(
+            if (showInstalled) R.drawable.ic_round_search_sources_24 else R.drawable.ic_round_grid_view_24
+        )
+        binding.emptyActionButton.setOnClickListener {
+            if (showInstalled) {
+                binding.segmentGroup.check(R.id.segmentAvailable)
+            } else {
+                showRepositories()
+            }
+        }
+    }
+
+    private fun updateTabBadges() {
+        Tab.entries.forEachIndexed { index, tab ->
+            val layoutTab = binding.contentTabs.getTabAt(index) ?: return@forEachIndexed
+            val badge = layoutTab.orCreateBadge
+            val count = itemsFor(tab, showInstalled).size
+            badge.number = count
+            badge.isVisible = true
+            if (index != TAB_NOVEL || novelTabVisible) {
+                badge.backgroundColor =
+                    themeColor(com.google.android.material.R.attr.colorSurfaceVariant)
+                badge.badgeTextColor =
+                    themeColor(com.google.android.material.R.attr.colorOnSurfaceVariant)
+            }
+        }
+    }
+
+    // --------------------------------------------------------- filters
+
+    private fun showEngineFilter() {
+        val popup = PopupMenu(this, binding.engineFilterButton)
+        popup.menu.add(0, MENU_ALL_ENGINES, 0, getString(R.string.ext_mgr_all_engines))
+        ExtensionEngine.entries.forEachIndexed { index, engine ->
+            popup.menu.add(0, MENU_ENGINE_BASE + index, index + 1, engine.label)
+        }
+        popup.setOnMenuItemClickListener { item ->
+            engineFilter = if (item.itemId == MENU_ALL_ENGINES) {
+                null
+            } else {
+                ExtensionEngine.entries.getOrNull(item.itemId - MENU_ENGINE_BASE)
+            }
+            rebuild()
+            true
+        }
+        popup.show()
+    }
+
+    private fun showLanguageFilter() {
+        val languages = itemsFor(currentTab, showInstalled)
+            .map { it.language.ifBlank { "all" }.lowercase() }
+            .distinct()
+            .sortedWith(compareBy<String> { it != "all" }.thenBy { it })
+        val popup = PopupMenu(this, binding.languageFilterButton)
+        popup.menu.add(0, MENU_ALL_LANGUAGES, 0, getString(R.string.ext_mgr_all_languages))
+        languages.forEachIndexed { index, language ->
+            val title = if (language == "all") {
+                getString(R.string.ext_mgr_all_languages_short)
+            } else {
+                LanguageMapper.getLanguageName(language).ifBlank { language.uppercase() }
+            }
+            popup.menu.add(0, MENU_LANGUAGE_BASE + index, index + 1, title)
+        }
+        popup.setOnMenuItemClickListener { item ->
+            languageFilter = if (item.itemId == MENU_ALL_LANGUAGES) {
+                null
+            } else {
+                languages.getOrNull(item.itemId - MENU_LANGUAGE_BASE)
+            }
+            rebuild()
+            true
+        }
+        popup.show()
+    }
+
+    // ---------------------------------------------------------- actions
+
+    private fun showQuickGuide() {
+        ExtensionsQuickGuideBottomSheet.newInstance(
+            onManageEngines = {
+                ManageEnginesBottomSheet.newInstance { rebuild() }
+                    .show(supportFragmentManager, "manage_engines")
+            },
+            onStartInteractiveGuide = { showRepositories() },
+        ).show(supportFragmentManager, "extensions_guide")
+    }
+
+    private fun showRepositories() {
+        ManageRepositoriesBottomSheet.newInstance {
+            ensureCatalogLoaded()
+            rebuild()
+        }.show(supportFragmentManager, "manage_repositories")
+    }
+
+    private fun ensureCatalogLoaded() {
+        if (showInstalled) return
+        lifecycleScope.launch(Dispatchers.IO) {
+            when (currentTab) {
+                Tab.MANGA -> if (mangaExtensionManager.availableExtensionsFlow.value.isEmpty()) {
+                    mangaExtensionManager.findAvailableExtensions()
+                }
+
+                Tab.NOVEL -> if (novelExtensionManager.availableExtensionsFlow.value.isEmpty()) {
+                    novelExtensionManager.findAvailableExtensions()
+                }
+
+                Tab.ANIME -> if (CloudStreamRepositoryManager.available.value.isEmpty()) {
+                    CloudStreamRepositoryManager.refresh()
+                }
+            }
+        }
+    }
+
+    private fun toggleMangaPin(name: String) {
+        val pinned = MangaSources.pinnedMangaSources
+        val updated = if (pinned.contains(name)) pinned - name else pinned + name
+        PrefManager.setVal(PrefName.MangaSourcesOrder, updated)
+        MangaSources.pinnedMangaSources = updated
+        MangaSources.performReorderMangaSources()
+        rebuild()
+    }
+
+    private fun confirmUninstall(name: String, onConfirm: () -> Unit) {
+        customAlertDialog()
+            .setTitle(R.string.ext_mgr_uninstall_title)
+            .setMessage(getString(R.string.ext_mgr_uninstall_desc, name))
+            .setPosButton(R.string.ok) { onConfirm() }
+            .setNegButton(R.string.cancel) { }
+            .show()
+    }
+
+    private fun uninstallManga(extension: MangaExtension.Installed) {
+        mangaExtensionManager.uninstallExtension(extension.pkgName)
+        snackString(getString(R.string.ext_mgr_removed, extension.name))
+        rebuild()
+    }
+
+    private fun installManga(extension: MangaExtension.Available) {
+        snackString(getString(R.string.ext_mgr_installing, extension.name))
+        mangaExtensionManager.installExtension(extension)
+            .observeOn(AndroidSchedulers.mainThread())
+            .subscribe(
+                { },
+                { snackString(getString(R.string.ext_mgr_install_failed, extension.name)) },
+                {
+                    snackString(getString(R.string.ext_mgr_installed_ok, extension.name))
+                    rebuild()
+                },
+            )
+    }
+
+    private fun uninstallNovel(extension: ani.dantotsu.parsers.novel.NovelExtension.Installed) {
+        novelExtensionManager.uninstallExtension(extension.pkgName)
+        snackString(getString(R.string.ext_mgr_removed, extension.name))
+        rebuild()
+    }
+
+    private fun installNovel(extension: ani.dantotsu.parsers.novel.NovelExtension.Available) {
+        snackString(getString(R.string.ext_mgr_installing, extension.name))
+        novelExtensionManager.installExtension(extension)
+            .observeOn(AndroidSchedulers.mainThread())
+            .subscribe(
+                { },
+                { snackString(getString(R.string.ext_mgr_install_failed, extension.name)) },
+                {
+                    snackString(getString(R.string.ext_mgr_installed_ok, extension.name))
+                    rebuild()
+                },
+            )
+    }
+
+    private fun openMangaPreferences(extension: MangaExtension.Installed) {
+        val configurable = extension.sources.filterIsInstance<ConfigurableSource>()
+        if (configurable.isEmpty()) {
+            snackString(getString(R.string.ext_mgr_no_settings))
+            return
+        }
+        if (configurable.size == 1) {
+            showSourcePreferences(configurable.first())
+            return
+        }
+        val names = configurable.map { getLanguageName(it.lang) }.toTypedArray()
+        customAlertDialog().apply {
+            setTitle(R.string.ext_mgr_sources)
+            singleChoiceItems(names, 0) { index ->
+                showSourcePreferences(configurable[index])
+            }
+            show()
+        }
+    }
+
+    private fun showSourcePreferences(source: ConfigurableSource) {
+        binding.fragmentContainer.isVisible = true
+        binding.contentRoot.isVisible = false
+        supportFragmentManager.beginTransaction()
+            .setCustomAnimations(R.anim.slide_up, R.anim.slide_down)
+            .replace(
+                R.id.fragmentContainer,
+                MangaSourcePreferencesFragment().getInstance(source.id) {
+                    binding.fragmentContainer.isVisible = false
+                    binding.contentRoot.isVisible = true
+                },
+            )
+            .addToBackStack(null)
+            .commit()
+    }
+
+    // ---------------------------------------------------------- helpers
+
+    private fun themeColor(attr: Int): Int {
+        val value = TypedValue()
+        theme.resolveAttribute(attr, value, true)
+        return if (value.resourceId != 0) {
+            ContextCompat.getColor(this, value.resourceId)
+        } else {
+            value.data
+        }
+    }
+
+    private fun View.showKeyboard() {
+        ViewCompat.getWindowInsetsController(this)?.show(android.view.WindowInsets.Type.ime())
+    }
+
+    private fun View.hideKeyboard() {
+        ViewCompat.getWindowInsetsController(this)?.hide(android.view.WindowInsets.Type.ime())
+        clearFocus()
+    }
+
+    private companion object {
+        const val TAB_ANIME = 0
+        const val TAB_NOVEL = 2
+
+        const val MENU_ALL_ENGINES = 100
+        const val MENU_ENGINE_BASE = 1000
+        const val MENU_ALL_LANGUAGES = 200
+        const val MENU_LANGUAGE_BASE = 2000
     }
 }
 
+/** Implemented by the legacy extension fragments that used the old tabbed screen. */
 interface SearchQueryHandler {
     fun updateContentBasedOnQuery(query: String?)
     fun notifyDataChanged()
