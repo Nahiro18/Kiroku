@@ -12,6 +12,7 @@ import ani.dantotsu.parsers.VideoExtractor
 import ani.dantotsu.parsers.VideoServer
 import ani.dantotsu.parsers.VideoType
 import ani.dantotsu.parsers.VideoServerPassthrough
+import ani.dantotsu.parsers.cleanEpisodeNumber
 import ani.dantotsu.util.Logger
 import com.lagradost.cloudstream3.AnimeLoadResponse
 import com.lagradost.cloudstream3.DubStatus
@@ -53,6 +54,9 @@ class CloudStreamSourceAdapter(
             ?.takeIf { it.isNotBlank() } ?: api.lang
 
     override val allowsPreloading: Boolean = false
+
+    /** Plugin icon, shown by the source picker. */
+    val iconUrl: String? = extension.iconUrl?.takeIf { it.isNotBlank() }
 
     override suspend fun search(query: String): List<ShowResponse> {
         return try {
@@ -126,7 +130,9 @@ class CloudStreamSourceAdapter(
         return mapIndexedNotNull { index, cloudEpisode ->
             val data = cloudEpisode.data
             if (data.isBlank()) return@mapIndexedNotNull null
-            val number = cloudEpisode.episode?.toString() ?: (index + 1).toString()
+            // CloudStream episodes are numeric floats, so "1.0" has to become "1".
+            val number = cloudEpisode.episode?.toString()?.cleanEpisodeNumber()
+                ?: (index + 1).toString()
             Episode(
                 number = number,
                 link = data,

@@ -123,6 +123,7 @@ class ExtensionsActivity : AppCompatActivity() {
         setupBottomActions()
 
         observeExtensionSources()
+        connectRuntime()
         ensureCatalogLoaded()
         rebuild()
     }
@@ -226,6 +227,18 @@ class ExtensionsActivity : AppCompatActivity() {
         }
         lifecycleScope.launch {
             animeAvailableExtensions.collect { rebuild() }
+        }
+    }
+
+    /**
+     * The installed list is filled by the extension runtime, which connects asynchronously at
+     * startup. Opening this screen before that finishes showed an empty "Installed" list, so the
+     * screen asks the runtime to connect as soon as it appears.
+     */
+    private fun connectRuntime() {
+        if (!ExtensionRuntime.isEnabled || ExtensionRuntime.isReady()) return
+        lifecycleScope.launch {
+            runCatching { ExtensionRuntime.connect() }
         }
     }
 
