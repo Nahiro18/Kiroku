@@ -23,6 +23,7 @@ import ani.dantotsu.parsers.AnimeParser
 import ani.dantotsu.parsers.AnimeSources
 import ani.dantotsu.parsers.BridgeAnimeParser
 import ani.dantotsu.parsers.OfflineAnimeParser
+import ani.dantotsu.settings.extensionmanager.ExtensionEngine
 import com.bumptech.glide.Glide
 import com.google.android.material.chip.Chip
 import com.google.android.material.color.MaterialColors
@@ -150,6 +151,7 @@ class SourceSelectorBottomSheet : BottomSheetDialogFragment() {
         // disappearing from the picker.
         val engines = (BASE_ENGINES + entries.map { it.engine }).distinct()
         binding.sourceEngineScroll.isVisible = true
+        binding.sourceEngineScroll.isHorizontalScrollBarEnabled = false
 
         val current = entries.firstOrNull { it.index == selectedIndex }?.engine
             ?: engineFilter?.takeIf { it in engines }
@@ -202,19 +204,34 @@ class SourceSelectorBottomSheet : BottomSheetDialogFragment() {
         adapter.submit(visible)
         binding.sourceList.isVisible = visible.isNotEmpty()
         binding.sourceEmpty.isVisible = visible.isEmpty()
-        if (visible.isEmpty()) binding.sourceEmpty.text = getString(emptyMessage())
+        if (visible.isEmpty()) binding.sourceEmpty.text = emptyMessage()
     }
 
     /** Empty-state text that names the missing extension instead of a blank list. */
-    private fun emptyMessage(): Int = when {
-        searchQuery.isNotBlank() -> R.string.source_selector_empty_search
-        engineFilter == ENGINE_CLOUDSTREAM && cloudStreamFailed ->
-            R.string.source_selector_cloudstream_failed
+    private fun emptyMessage(): String = when {
+        searchQuery.isNotBlank() -> getString(R.string.source_selector_empty_search)
+        engineFilter == ENGINE_CLOUDSTREAM && cloudStreamFailed -> {
+            // Name the load error so an installed-but-unloadable plugin can be reported/fixed.
+            val reason = CloudStreamRuntime.errors.value.values.firstOrNull()
+            if (reason.isNullOrBlank()) {
+                getString(R.string.source_selector_cloudstream_failed)
+            } else {
+                getString(R.string.source_selector_cloudstream_failed_reason, reason)
+            }
+        }
 
-        engineFilter == ENGINE_CLOUDSTREAM -> R.string.source_selector_empty_cloudstream
-        engineFilter == ENGINE_ANIYOMI -> R.string.source_selector_empty_aniyomi
-        engineFilter == ENGINE_DOWNLOADED -> R.string.source_selector_empty_downloaded
-        else -> R.string.source_selector_empty
+        engineFilter == ENGINE_CLOUDSTREAM -> getString(R.string.source_selector_empty_cloudstream)
+        engineFilter == ENGINE_ANIYOMI -> getString(R.string.source_selector_empty_aniyomi)
+        engineFilter == ENGINE_DOWNLOADED -> getString(R.string.source_selector_empty_downloaded)
+        engineFilter == ENGINE_KOTATSU -> getString(R.string.source_selector_kotatsu_manga_only)
+        // Mangayomi, Sora and Kotatsu are listed like in the Sources screen, but Kiroku has no
+        // anime runtime for them, so say that instead of showing a blank tab.
+        engineFilter != null -> getString(
+            R.string.source_selector_engine_unsupported,
+            engineFilter,
+        )
+
+        else -> getString(R.string.source_selector_empty)
     }
 
     private inner class SourceAdapter : RecyclerView.Adapter<SourceHolder>() {
@@ -300,9 +317,20 @@ class SourceSelectorBottomSheet : BottomSheetDialogFragment() {
         private const val ENGINE_CLOUDSTREAM = "CloudStream"
         private const val ENGINE_BUILT_IN = "Built-in"
         private const val ENGINE_DOWNLOADED = "Downloaded"
+        private val ENGINE_KOTATSU = ExtensionEngine.KOTATSU.label
 
-        /** Chips that are always offered, in this order, before any engine found in the list. */
-        private val BASE_ENGINES = listOf(ENGINE_ANIYOMI, ENGINE_CLOUDSTREAM, ENGINE_DOWNLOADED)
+        /**
+         * Every backend the app lists, in the order of the reference sheet. The extension engines
+         * come from [ExtensionEngine] so this stays in step with the Sources screen.
+         */
+        private val BASE_ENGINES = listOf(
+            ExtensionEngine.MANGAYOMI.label,
+            ExtensionEngine.SORA.label,
+            ENGINE_ANIYOMI,
+            ENGINE_CLOUDSTREAM,
+            ExtensionEngine.KOTATSU.label,
+            ENGINE_DOWNLOADED,
+        )
 
         fun newInstance(
             selectedIndex: Int,

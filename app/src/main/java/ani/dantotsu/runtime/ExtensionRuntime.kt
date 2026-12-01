@@ -16,6 +16,7 @@ import com.universalruntime.core.model.ExtensionInfo
 import com.universalruntime.core.model.ExtensionKind
 import com.universalruntime.core.model.MediaDetails
 import com.universalruntime.core.model.MediaItem
+import com.universalruntime.core.model.PageSource
 import com.universalruntime.core.model.PagedResult
 import com.universalruntime.core.model.RuntimeInfo
 import com.universalruntime.core.model.VideoSource
@@ -269,6 +270,44 @@ object ExtensionRuntime {
     suspend fun videos(source: ExtensionInfo, episode: Episode): List<VideoSource> {
         val runtime = requireRuntime()
         return withContext(Dispatchers.IO) { runtime.anime.videoList(source, episode) }
+    }
+
+    // ---------------------------------------------------------------- kotatsu (manga)
+
+    /** Folder scanned by the runtime's Kotatsu loader for parser jars. */
+    val kotatsuExtensionsDir: File
+        get() = File(context()?.filesDir ?: error("The application context is not available"), "kotatsu")
+
+    /** Kotatsu manga parsers installed on disk, as the runtime reports them. */
+    suspend fun kotatsuExtensions(): List<ExtensionInfo> {
+        val runtime = requireRuntime()
+        val dir = kotatsuExtensionsDir.apply { mkdirs() }
+        return withContext(Dispatchers.IO) { runtime.kotatsu.loadExtensions(dir.absolutePath) }
+    }
+
+    suspend fun kotatsuSearch(
+        source: ExtensionInfo,
+        query: String,
+        page: Int = 1,
+    ): PagedResult<MediaItem> {
+        val runtime = requireRuntime()
+        return withContext(Dispatchers.IO) { runtime.kotatsu.search(source.sourceId, query, page) }
+    }
+
+    suspend fun kotatsuDetail(source: ExtensionInfo, media: MediaItem): MediaDetails {
+        val runtime = requireRuntime()
+        return withContext(Dispatchers.IO) { runtime.kotatsu.details(source.sourceId, media) }
+    }
+
+    suspend fun kotatsuPages(
+        source: ExtensionInfo,
+        chapterUrl: String,
+        chapterName: String,
+    ): List<PageSource> {
+        val runtime = requireRuntime()
+        return withContext(Dispatchers.IO) {
+            runtime.kotatsu.pageList(source.sourceId, chapterUrl, chapterName)
+        }
     }
 
     private suspend fun requireRuntime(): UniversalExtensionRuntime {

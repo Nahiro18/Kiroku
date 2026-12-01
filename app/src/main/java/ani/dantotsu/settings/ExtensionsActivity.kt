@@ -27,6 +27,7 @@ import ani.dantotsu.parsers.AnimeSources
 import ani.dantotsu.parsers.MangaSources
 import ani.dantotsu.parsers.novel.NovelExtensionManager
 import ani.dantotsu.runtime.ExtensionRuntime
+import ani.dantotsu.runtime.KotatsuRuntime
 import ani.dantotsu.settings.extensionmanager.ExtensionEngine
 import ani.dantotsu.settings.extensionmanager.ExtensionItem
 import ani.dantotsu.settings.extensionmanager.ExtensionManagerAdapter
@@ -228,6 +229,9 @@ class ExtensionsActivity : AppCompatActivity() {
         lifecycleScope.launch {
             animeAvailableExtensions.collect { rebuild() }
         }
+        lifecycleScope.launch {
+            KotatsuRuntime.sources.collect { rebuild() }
+        }
     }
 
     /**
@@ -236,9 +240,12 @@ class ExtensionsActivity : AppCompatActivity() {
      * screen asks the runtime to connect as soon as it appears.
      */
     private fun connectRuntime() {
-        if (!ExtensionRuntime.isEnabled || ExtensionRuntime.isReady()) return
         lifecycleScope.launch {
-            runCatching { ExtensionRuntime.connect() }
+            if (ExtensionRuntime.isEnabled && !ExtensionRuntime.isReady()) {
+                runCatching { ExtensionRuntime.connect() }
+            }
+            // Kotatsu parsers are listed by the same runtime; read them once it is up.
+            runCatching { KotatsuRuntime.refresh() }
         }
     }
 
@@ -350,23 +357,51 @@ class ExtensionsActivity : AppCompatActivity() {
         return cloudStream + aniyomi
     }
 
-    private fun mangaInstalled(): List<ExtensionItem> =
-        mangaExtensionManager.installedExtensionsFlow.value.map { extension ->
-            ExtensionItem(
-                key = "manga:${extension.pkgName}",
-                name = extension.name,
-                version = "v${extension.versionName}",
-                language = extension.lang,
-                engine = ExtensionEngine.TACHIYOMI,
-                installed = true,
-                icon = extension.icon,
-                pinned = MangaSources.pinnedMangaSources.contains(extension.name),
-                updateAvailable = extension.hasUpdate,
-                onTogglePin = { toggleMangaPin(extension.name) },
-                onRemove = { confirmUninstall(extension.name) { uninstallManga(extension) } },
-                onConfigure = { openMangaPreferences(extension) },
-            )
+    private fun mangaInstalled(): List<ExtensionItem> = buildList {
+        // Kotatsu parsers are manga sources too, so they belong in the same installed list.
+        if (KotatsuRuntime.isEnabled) {
+            KotatsuRuntime.sources.value.forEach { source ->
+                add(
+                    ExtensionItem(
+                        key = "kotatsu:${source.sourceId}",
+                        name = source.name,
+                        version = source.version?.takeIf { it.isNotBlank() }
+                            ?.let { "v$it" }
+                            .orEmpty(),
+                        language = source.language,
+                        engine = ExtensionEngine.KOTATSU,
+                        installed = true,
+                        iconUrl = source.iconUrl,
+                        onRemove = {
+                            lifecycleScope.launch {
+                                KotatsuRuntime.uninstall(source)
+                                snackString(getString(R.string.ext_mgr_removed, source.name))
+                                rebuild()
+                            }
+                        },
+                    )
+                )
+            }
         }
+        addAll(
+            mangaExtensionManager.installedExtensionsFlow.value.map { extension ->
+                ExtensionItem(
+                    key = "manga:${extension.pkgName}",
+                    name = extension.name,
+                    version = "v${extension.versionName}",
+                    language = extension.lang,
+                    engine = ExtensionEngine.TACHIYOMI,
+                    installed = true,
+                    icon = extension.icon,
+                    pinned = MangaSources.pinnedMangaSources.contains(extension.name),
+                    updateAvailable = extension.hasUpdate,
+                    onTogglePin = { toggleMangaPin(extension.name) },
+                    onRemove = { confirmUninstall(extension.name) { uninstallManga(extension) } },
+                    onConfigure = { openMangaPreferences(extension) },
+                )
+            }
+        )
+    }
 
     private fun mangaAvailable(): List<ExtensionItem> {
         val installed = mangaExtensionManager.installedExtensionsFlow.value

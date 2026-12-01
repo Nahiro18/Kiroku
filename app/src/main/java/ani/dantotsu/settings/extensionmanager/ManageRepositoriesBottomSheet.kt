@@ -19,6 +19,7 @@ import ani.dantotsu.copyToClipboard
 import ani.dantotsu.databinding.BottomSheetManageRepositoriesBinding
 import ani.dantotsu.databinding.ItemManagedRepositoryBinding
 import ani.dantotsu.media.MediaType
+import ani.dantotsu.runtime.KotatsuRuntime
 import ani.dantotsu.settings.addRepositoryRefresh
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
@@ -55,9 +56,14 @@ class ManageRepositoriesBottomSheet : BottomSheetDialogFragment() {
             MediaType.ANIME
         }
 
+    /**
+     * Kotatsu has no repository index, but its parsers are single jars: the same input accepts a
+     * direct parser URL and the list below shows the parsers that are installed.
+     */
     private val engineSupportsRepositories: Boolean
         get() = selectedEngine == ExtensionEngine.TACHIYOMI ||
-            selectedEngine == ExtensionEngine.CLOUDSTREAM
+            selectedEngine == ExtensionEngine.CLOUDSTREAM ||
+            selectedEngine == ExtensionEngine.KOTATSU
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -185,6 +191,8 @@ class ManageRepositoriesBottomSheet : BottomSheetDialogFragment() {
         }
 
         ExtensionEngine.CLOUDSTREAM -> CloudStreamRepositoryManager.repositories.toList()
+        // Installed Kotatsu parsers, listed the same way so they can be removed from here.
+        ExtensionEngine.KOTATSU -> KotatsuRuntime.sources.value.map { it.name }
         else -> emptyList()
     }
 
@@ -203,6 +211,28 @@ class ManageRepositoriesBottomSheet : BottomSheetDialogFragment() {
             return
         }
         binding.repositoryInputLayout.error = null
+
+        if (selectedEngine == ExtensionEngine.KOTATSU) {
+            if (!input.startsWith("http://") && !input.startsWith("https://")) {
+                binding.repositoryInputLayout.error = getString(R.string.ext_mgr_repository_invalid)
+                return
+            }
+            viewLifecycleOwner.lifecycleScope.launch {
+                binding.addRepositoryButton.isEnabled = false
+                val result = runCatching { KotatsuRuntime.install(input) }
+                binding.addRepositoryButton.isEnabled = true
+                val added = result.getOrNull()
+                if (added.isNullOrEmpty()) {
+                    binding.repositoryInputLayout.error = getString(R.string.ext_mgr_repository_empty)
+                    return@launch
+                }
+                binding.repositoryInput.setText("")
+                refreshRepositoryList()
+                snackString(getString(R.string.ext_mgr_repository_added))
+                onRepositoryChanged?.invoke()
+            }
+            return
+        }
 
         if (selectedEngine == ExtensionEngine.CLOUDSTREAM) {
             val candidate = CloudStreamRepositoryManager.normalizeRepositoryUrl(input)
@@ -274,6 +304,13 @@ class ManageRepositoriesBottomSheet : BottomSheetDialogFragment() {
 
             ExtensionEngine.CLOUDSTREAM -> viewLifecycleOwner.lifecycleScope.launch {
                 CloudStreamRepositoryManager.removeRepository(url)
+            }
+
+            ExtensionEngine.KOTATSU -> viewLifecycleOwner.lifecycleScope.launch {
+                val source = KotatsuRuntime.sources.value.firstOrNull { it.name == url }
+                if (source != null && KotatsuRuntime.uninstall(source)) {
+                    refreshRepositoryList()
+                }
             }
 
             else -> Unit
