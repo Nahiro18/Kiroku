@@ -31,6 +31,9 @@ class BridgeAnimeParser(private val source: ExtensionInfo) : AnimeParser() {
     override val language: String = source.language.takeIf { it.isNotBlank() } ?: "English"
     override val allowsPreloading: Boolean = false
 
+    /** Extension icon, shown by the source picker. */
+    val iconUrl: String? = source.iconUrl?.takeIf { it.isNotBlank() }
+
     override suspend fun search(query: String): List<ShowResponse> = guarded("search", emptyList()) {
         ExtensionRuntime.search(source, query).items.mapNotNull { media -> media.toShowResponse() }
     }
@@ -93,7 +96,9 @@ class BridgeAnimeParser(private val source: ExtensionInfo) : AnimeParser() {
         val link = url.takeIf { it.isNotBlank() }
             ?: name.takeIf { it.isNotBlank() }
             ?: return null
-        val number = number?.takeIf { it > 0f }?.toString() ?: (index + 1).toString()
+        // The runtime reports floats, so "1.0" has to become "1" here, not in every view.
+        val number = number?.takeIf { it > 0f }?.toString()?.cleanEpisodeNumber()
+            ?: (index + 1).toString()
         val episodeName = name.takeIf { it.isNotBlank() }
         return Episode(
             number = number,
