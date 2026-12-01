@@ -65,35 +65,24 @@ abstract class WatchSources : BaseSources() {
     ): MutableMap<String, Episode> {
         val map = mutableMapOf<String, Episode>()
         val parser = get(i)
+        // Extension and CloudStream sources resolve their own show data, so a parser only needs a
+        // non-null SAnime. Skipping the call when it was null left every runtime source with no
+        // episodes ("Nothing came up from this source").
         tryWithSuspend(true) {
-            if (sAnime != null) {
-                parser.loadEpisodes(showLink, extra, sAnime).forEach {
-                    map[it.number] = Episode(
-                        it.number,
-                        it.link,
-                        it.title,
-                        it.description,
-                        it.thumbnail,
-                        it.isFiller,
-                        extra = it.extra,
-                        sEpisode = it.sEpisode
-                    )
-                }
-            } else if (parser is OfflineAnimeParser) {
-                parser.loadEpisodes(showLink, extra, SAnime.create()).forEach {
-                    map[it.number] = Episode(
-                        it.number,
-                        it.link,
-                        it.title,
-                        it.description,
-                        it.thumbnail,
-                        it.isFiller,
-                        extra = it.extra,
-                        sEpisode = it.sEpisode
-                    )
-                }
+            parser.loadEpisodes(showLink, extra, sAnime ?: SAnime.create()).forEach {
+                map[it.number] = Episode(
+                    it.number,
+                    it.link,
+                    it.title,
+                    it.description,
+                    it.thumbnail,
+                    it.isFiller,
+                    extra = it.extra,
+                    sEpisode = it.sEpisode
+                )
             }
         }
+
         return map
     }
 

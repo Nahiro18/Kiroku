@@ -74,10 +74,18 @@ class BridgeAnimeParser(private val source: ExtensionInfo) : AnimeParser() {
 
     private fun MediaItem.toShowResponse(): ShowResponse? {
         val link = url.takeIf { it.isNotBlank() } ?: return null
+        val showName = title.takeIf { it.isNotBlank() } ?: link
         return ShowResponse(
-            name = title.takeIf { it.isNotBlank() } ?: link,
+            name = showName,
             link = link,
             coverUrl = FileUrl(cover.orEmpty(), emptyMap()),
+            // Every source exposes an SAnime so episodes can be loaded and saved like the
+            // Aniyomi-backed manga sources already do.
+            sAnime = SAnime.create().apply {
+                this.title = showName
+                this.url = link
+                this.thumbnail_url = cover?.takeIf { it.isNotBlank() }
+            },
         )
     }
 
