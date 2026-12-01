@@ -219,7 +219,15 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
                             }
                             model.viewModelScope.launch(Dispatchers.IO) {
                                 if (!model.isEpisodeLoading(ep)) {
-                                    model.loadEpisodeVideos(ep, media!!.selected!!.sourceIndex, post = false)
+                                    // force: runtime and CloudStream parsers cannot preload, and
+                                    // without this the load was skipped entirely here (the "No
+                                    // streams available" sheet).
+                                    model.loadEpisodeVideos(
+                                        ep,
+                                        media!!.selected!!.sourceIndex,
+                                        post = false,
+                                        force = true,
+                                    )
                                 }
                                 while (model.isEpisodeLoading(ep)) delay(500)
                                 withContext(Dispatchers.Main) {

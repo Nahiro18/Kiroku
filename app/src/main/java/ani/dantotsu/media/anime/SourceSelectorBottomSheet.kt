@@ -14,6 +14,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import ani.dantotsu.BottomSheetDialogFragment
 import ani.dantotsu.R
+import ani.dantotsu.cloudstream.CloudStreamExtensionManager
 import ani.dantotsu.cloudstream.CloudStreamRuntime
 import ani.dantotsu.cloudstream.CloudStreamSourceAdapter
 import ani.dantotsu.databinding.BottomSheetSourceSelectorBinding
@@ -52,6 +53,9 @@ class SourceSelectorBottomSheet : BottomSheetDialogFragment() {
     private var searchQuery: String = ""
 
     private var entries: List<SourceEntry> = emptyList()
+
+    /** True when CloudStream plugins exist but the runtime could not register a provider. */
+    private var cloudStreamFailed: Boolean = false
     private val adapter = SourceAdapter()
 
     override fun onCreateView(
@@ -98,6 +102,10 @@ class SourceSelectorBottomSheet : BottomSheetDialogFragment() {
                 // repository change rebuilds the shared source list, so both are refreshed here.
                 runCatching { CloudStreamRuntime.ensureLoaded() }
                 runCatching { AnimeSources.refresh() }
+                cloudStreamFailed = runCatching {
+                    CloudStreamExtensionManager.installed.value.isNotEmpty() &&
+                        CloudStreamRuntime.providers.value.isEmpty()
+                }.getOrDefault(false)
                 readEntries()
             }
             binding.sourceProgress.isVisible = false
@@ -137,10 +145,14 @@ class SourceSelectorBottomSheet : BottomSheetDialogFragment() {
     private fun setupEngineChips() {
         val group = binding.sourceEngineGroup
         group.removeAllViews()
-        val engines = entries.map { it.engine }.distinct()
-        binding.sourceEngineScroll.isVisible = engines.size > 1
+        // Every engine the app can execute keeps its chip even when nothing is installed for it,
+        // so a missing CloudStream plugin is visible here instead of the backend quietly
+        // disappearing from the picker.
+        val engines = (BASE_ENGINES + entries.map { it.engine }).distinct()
+        binding.sourceEngineScroll.isVisible = true
 
         val current = entries.firstOrNull { it.index == selectedIndex }?.engine
+            ?: engineFilter?.takeIf { it in engines }
             ?: engines.firstOrNull()
         engineFilter = current
         if (current == null) return
@@ -190,6 +202,19 @@ class SourceSelectorBottomSheet : BottomSheetDialogFragment() {
         adapter.submit(visible)
         binding.sourceList.isVisible = visible.isNotEmpty()
         binding.sourceEmpty.isVisible = visible.isEmpty()
+        if (visible.isEmpty()) binding.sourceEmpty.text = getString(emptyMessage())
+    }
+
+    /** Empty-state text that names the missing extension instead of a blank list. */
+    private fun emptyMessage(): Int = when {
+        searchQuery.isNotBlank() -> R.string.source_selector_empty_search
+        engineFilter == ENGINE_CLOUDSTREAM && cloudStreamFailed ->
+            R.string.source_selector_cloudstream_failed
+
+        engineFilter == ENGINE_CLOUDSTREAM -> R.string.source_selector_empty_cloudstream
+        engineFilter == ENGINE_ANIYOMI -> R.string.source_selector_empty_aniyomi
+        engineFilter == ENGINE_DOWNLOADED -> R.string.source_selector_empty_downloaded
+        else -> R.string.source_selector_empty
     }
 
     private inner class SourceAdapter : RecyclerView.Adapter<SourceHolder>() {
@@ -275,6 +300,9 @@ class SourceSelectorBottomSheet : BottomSheetDialogFragment() {
         private const val ENGINE_CLOUDSTREAM = "CloudStream"
         private const val ENGINE_BUILT_IN = "Built-in"
         private const val ENGINE_DOWNLOADED = "Downloaded"
+
+        /** Chips that are always offered, in this order, before any engine found in the list. */
+        private val BASE_ENGINES = listOf(ENGINE_ANIYOMI, ENGINE_CLOUDSTREAM, ENGINE_DOWNLOADED)
 
         fun newInstance(
             selectedIndex: Int,

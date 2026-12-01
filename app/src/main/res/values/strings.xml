@@ -140,6 +140,11 @@
     <string name="source">Source</string>
     <string name="source_selector_search">Search extensions...</string>
     <string name="source_selector_empty">No sources for this engine</string>
+    <string name="source_selector_empty_aniyomi">No Aniyomi extensions yet. Add a repository and install an extension in Sources.</string>
+    <string name="source_selector_empty_cloudstream">No CloudStream extensions yet. Add a repository and install a plugin in Sources.</string>
+    <string name="source_selector_empty_downloaded">Nothing downloaded for this title yet.</string>
+    <string name="source_selector_empty_search">No source matches your search.</string>
+    <string name="source_selector_cloudstream_failed">Your CloudStream plugins are installed but could not be loaded. Reinstall them from Sources.</string>
     <string name="main_studio">Studio</string>
     <string name="genres">Genres</string>
     <string name="description">Synopsis</string>
