@@ -290,8 +290,16 @@ class ManageRepositoriesBottomSheet : BottomSheetDialogFragment() {
     private fun normalizeAniyomiRepository(input: String): String? {
         var value = input.trim()
         if (value.isEmpty()) return null
-        value = value.replace("github.com", "raw.githubusercontent.com")
+        value = value.replace("www.github.com/", "github.com/")
+        if (value.startsWith("github.com/") || value.startsWith("raw.githubusercontent.com/")) {
+            value = "https://$value"
+        }
+        value = value.replace("https://github.com/", "https://raw.githubusercontent.com/")
+            .replace("http://github.com/", "https://raw.githubusercontent.com/")
+            .replace("github.com", "raw.githubusercontent.com")
             .replace("/blob/", "/")
+            .replace("/raw/", "/")
+            .replace("/refs/heads/", "/")
             .trimEnd('/')
         if (!value.startsWith("http://") && !value.startsWith("https://")) {
             val parts = value.split("/").filter { it.isNotBlank() }

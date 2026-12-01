@@ -42,24 +42,41 @@ object CloudStreamRepositoryManager {
     private fun repositoryCandidates(input: String): List<String> {
         var value = input.trim()
         if (value.isEmpty()) return emptyList()
-        value = value.replace("https://github.com/", "https://raw.githubusercontent.com/")
+        // Copied GitHub links often carry ?raw=true or a #L fragment.
+        value = value.substringBefore('#').substringBefore('?')
+        value = value.replace("www.github.com/", "github.com/")
+            .replace("https://github.com/", "https://raw.githubusercontent.com/")
+            .replace("http://github.com/", "https://raw.githubusercontent.com/")
+            .replace("http://raw.githubusercontent.com/", "https://raw.githubusercontent.com/")
             .replace("/blob/", "/")
+            .replace("/raw/", "/")
+            // GitHub permalinks spell the branch as refs/heads/<branch>.
+            .replace("/refs/heads/", "/")
             .trimEnd('/')
+        if (value.startsWith("github.com/")) {
+            value = "https://raw.githubusercontent.com/" + value.removePrefix("github.com/")
+        } else if (value.startsWith("raw.githubusercontent.com/")) {
+            value = "https://$value"
+        }
         if (!value.startsWith("http://") && !value.startsWith("https://")) {
+            // owner/repo[/branch][/file] shorthand, as CloudStream itself accepts.
             val parts = value.split("/").filter { it.isNotBlank() }
-            val owner = parts.getOrNull(0) ?: return emptyList()
-            val repo = parts.getOrNull(1) ?: return emptyList()
-            val branch = parts.getOrNull(2) ?: "builds"
-            value = "https://raw.githubusercontent.com/$owner/$repo/$branch"
+            if (parts.size < 2) return emptyList()
+            value = "https://raw.githubusercontent.com/" + parts.joinToString("/")
         }
-        // A full index URL keeps its file name; a repository URL is probed for both index names.
-        val isIndexFile = value.endsWith(".json")
+        val lastSegment = value.substringAfterLast('/')
+        val isIndexFile = lastSegment.endsWith(".json", ignoreCase = true) ||
+            lastSegment.endsWith(".pb", ignoreCase = true)
         val base = if (isIndexFile) value.substringBeforeLast('/') else value
-        val fileNames = if (isIndexFile) {
-            listOf(value.removePrefix("$base/"))
-        } else {
-            listOf("plugins.json", "plugins.min.json")
-        }
+        // A pasted link can name a file the repository does not publish (a repo.json link on a
+        // repository that ships plugins.json), so every known index name in that folder is probed,
+        // starting with the pasted one.
+        val fileNames = buildList {
+            if (isIndexFile) add(lastSegment)
+            add("plugins.json")
+            add("plugins.min.json")
+            add("repo.json")
+        }.distinct()
         val bases = mutableListOf(base)
         if (base.contains("raw.githubusercontent.com")) {
             val parts = base.removePrefix("https://raw.githubusercontent.com/")

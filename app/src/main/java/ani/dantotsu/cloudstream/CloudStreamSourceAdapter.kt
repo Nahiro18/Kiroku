@@ -182,6 +182,12 @@ class CloudStreamSourceAdapter(
             name = name,
             link = url,
             coverUrl = FileUrl(cover, posterHeaders ?: emptyMap()),
+            // Episodes are only loaded for a show that carries an SAnime.
+            sAnime = SAnime.create().apply {
+                this.title = name
+                this.url = url
+                this.thumbnail_url = cover.takeIf { it.isNotBlank() }
+            },
         )
     }
 
