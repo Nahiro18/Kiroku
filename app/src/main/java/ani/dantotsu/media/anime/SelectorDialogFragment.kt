@@ -234,7 +234,7 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
                                     val b = _binding ?: return@withContext
                                     b.selectorProgressBar.visibility = View.GONE
                                     if (adapter.itemCount == 0 && ep.extractors.isNullOrEmpty()) {
-                                        snackString(getString(R.string.stream_selection_empty))
+                                        snackString(emptyStreamMessage())
                                         tryWith {
                                             dismiss()
                                         }
@@ -245,7 +245,7 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
                             media!!.anime?.episodes?.set(media!!.anime?.selectedEpisode!!, ep)
                             adapter.addAll(ep.extractors)
                             if (ep.extractors?.size == 0) {
-                                snackString(getString(R.string.stream_selection_empty))
+                                snackString(emptyStreamMessage())
                                 tryWith {
                                     dismiss()
                                 }
@@ -787,5 +787,16 @@ class SelectorDialogFragment : BottomSheetDialogFragment() {
     override fun onDestroyView() {
         super.onDestroyView()
         _binding = null
+    }
+
+    /** The "Downloaded" source cannot produce streams for an episode that was never downloaded. */
+    private fun emptyStreamMessage(): String {
+        val downloaded = runCatching {
+            model.watchSources?.isDownloadedSource(media?.selected?.sourceIndex ?: -1) == true
+        }.getOrDefault(false)
+        return getString(
+            if (downloaded) R.string.stream_selection_empty_downloaded
+            else R.string.stream_selection_empty
+        )
     }
 }

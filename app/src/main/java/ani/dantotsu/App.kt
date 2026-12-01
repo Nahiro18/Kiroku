@@ -22,6 +22,7 @@ import ani.dantotsu.parsers.MangaSources
 import ani.dantotsu.parsers.NovelSources
 import ani.dantotsu.parsers.novel.NovelExtensionManager
 import ani.dantotsu.runtime.ExtensionRuntime
+import ani.dantotsu.runtime.KotatsuRuntime
 import ani.dantotsu.settings.SettingsActivity
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
@@ -97,6 +98,15 @@ class App : Application() {
 
         initializeNetwork()
 
+        // Earlier builds shipped an Aniyomi repository as the anime default. The user brings their
+        // own repositories now, so drop that entry from installs that still carry it.
+        runCatching {
+            val pref = PrefName.AnimeExtensionRepos
+            val repos = PrefManager.getVal<Set<String>>(pref)
+            val cleaned = repos.filterNot { it.contains("salmanbappi", ignoreCase = true) }.toSet()
+            if (cleaned != repos) PrefManager.setVal(pref, cleaned)
+        }
+
         setupNotificationChannels()
         if (!LogcatLogger.isInstalled) {
             LogcatLogger.install(AndroidLogcatLogger(LogPriority.VERBOSE))
@@ -129,6 +139,11 @@ class App : Application() {
             // working. Sources appear once the runtime reports them, hence the refresh callback.
             ExtensionRuntime.onExtensionsChanged = { AnimeSources.refresh() }
             if (ExtensionRuntime.isEnabled) ExtensionRuntime.connect()
+        }
+        applicationScope.launch {
+            // Kotatsu parsers live in their own folder and are scanned by the runtime, so the
+            // list has to be read before MangaSources starts observing it.
+            runCatching { KotatsuRuntime.refresh() }
         }
         applicationScope.launch {
             mangaExtensionManager = Injekt.get()

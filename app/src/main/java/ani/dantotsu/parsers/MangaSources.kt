@@ -2,10 +2,13 @@ package ani.dantotsu.parsers
 
 import ani.dantotsu.Lazier
 import ani.dantotsu.lazyList
+import ani.dantotsu.runtime.KotatsuRuntime
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
+import com.universalruntime.core.model.ExtensionInfo
 import eu.kanade.tachiyomi.extension.manga.model.MangaExtension
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 
 object MangaSources : MangaReadSources() {
@@ -20,22 +23,33 @@ object MangaSources : MangaReadSources() {
                 ?: emptyList()
 
         // Initialize with the first value from StateFlow
-        val initialExtensions = fromExtensions.first()
-        list = createParsersFromExtensions(initialExtensions) + Lazier(
-            { OfflineMangaParser() },
-            "Downloaded"
-        )
+        list = buildSourceList(fromExtensions.first(), KotatsuRuntime.sources.value)
         isInitialized = true
 
-        // Update as StateFlow emits new values
-        fromExtensions.collect { extensions ->
-            list = sortPinnedMangaSources(
-                createParsersFromExtensions(extensions),
-                pinnedMangaSources
-            ) + Lazier(
-                { OfflineMangaParser() },
-                "Downloaded"
-            )
+        // Update whenever an Aniyomi manga extension or a Kotatsu parser is installed/removed
+        combine(fromExtensions, KotatsuRuntime.sources) { extensions, kotatsu ->
+            buildSourceList(extensions, kotatsu)
+        }.collect { sources ->
+            list = sources
+        }
+    }
+
+    private fun buildSourceList(
+        extensions: List<MangaExtension.Installed>,
+        kotatsu: List<ExtensionInfo>,
+    ): List<Lazier<BaseParser>> = sortPinnedMangaSources(
+        createParsersFromExtensions(extensions) + createKotatsuParsers(kotatsu),
+        pinnedMangaSources
+    ) + Lazier(
+        { OfflineMangaParser() },
+        "Downloaded"
+    )
+
+    /** Kotatsu parsers run in the extension runtime, like Aniyomi manga extensions. */
+    private fun createKotatsuParsers(sources: List<ExtensionInfo>): List<Lazier<BaseParser>> {
+        if (!KotatsuRuntime.isEnabled) return emptyList()
+        return sources.map { source ->
+            Lazier<BaseParser>({ KotatsuMangaParser(source) }, source.name)
         }
     }
 

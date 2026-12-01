@@ -19,6 +19,13 @@ def releaseKeyPassword = System.getenv("KEY_PASSWORD")
 def hasReleaseSigning = [releaseKeystorePath, releaseKeystorePassword, releaseKeyAlias, releaseKeyPassword]
         .every { it != null && !it.trim().isEmpty() }
 
+// Keystore committed to the repository so every release is signed with the SAME key even when the
+// signing secrets are absent. Without it each CI run used a fresh debug key, Android refused the
+// update and the app had to be uninstalled, which wiped the repositories and every other preference.
+def bundledKeystore = rootProject.file("kiroku-release.jks")
+def hasBundledSigning = bundledKeystore.isFile()
+def useReleaseSigning = hasReleaseSigning || hasBundledSigning
+
 android {
     compileSdk 36
 
@@ -29,6 +36,11 @@ android {
                 storePassword releaseKeystorePassword
                 keyAlias releaseKeyAlias
                 keyPassword releaseKeyPassword
+            } else if (hasBundledSigning) {
+                storeFile bundledKeystore
+                storePassword "kiroku-release"
+                keyAlias "kiroku"
+                keyPassword "kiroku-release"
             }
         }
     }
@@ -37,9 +49,9 @@ android {
         applicationId "app.redantotsu.asr"
         minSdk 26
         targetSdk 36
-        versionName "1.3.8"
-        versionCode 100003008
-        signingConfig hasReleaseSigning ? signingConfigs.release : signingConfigs.debug
+        versionName "1.3.9"
+        versionCode 100003009
+        signingConfig useReleaseSigning ? signingConfigs.release : signingConfigs.debug
 
     }
 

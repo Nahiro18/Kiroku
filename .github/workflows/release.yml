@@ -50,12 +50,18 @@ jobs:
 
     - name: Set up release keystore
       if: ${{ env.SKIP_BUILD != 'true' }}
-      run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/keystore.jks"
+      run: |
+        # Only use the secret keystore when it is actually configured; an empty secret used to
+        # write an empty file that then failed (or re-signed each release with a different key).
+        if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/keystore.jks"
+        fi
 
     - name: Build with Gradle (F-Droid Flavor)
       if: ${{ env.SKIP_BUILD != 'true' }}
       env:
-        KEYSTORE_PATH: ${{ runner.temp }}/keystore.jks
+        # Empty unless the signing repository secrets exist; the committed keystore is used then.
+        KEYSTORE_PATH: ${{ secrets.KEYSTORE_BASE64 != '' && format('{0}/keystore.jks', runner.temp) || '' }}
         KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}

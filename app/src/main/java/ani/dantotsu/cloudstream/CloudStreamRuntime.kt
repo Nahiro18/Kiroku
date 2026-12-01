@@ -6,7 +6,9 @@ import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.plugins.BasePlugin
 import ani.dantotsu.util.Logger
+import dalvik.system.DexClassLoader
 import dalvik.system.PathClassLoader
+import java.util.zip.ZipFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -102,14 +104,9 @@ object CloudStreamRuntime {
         if (!file.isFile) {
             throw IllegalStateException("Plugin file is missing")
         }
-        val loader = PathClassLoader(file.absolutePath, context.classLoader)
-        val manifest = loader.getResourceAsStream("manifest.json")?.use { stream ->
-            runCatching {
-                json.decodeFromString<CloudStreamPluginManifest>(
-                    stream.readBytes().toString(Charsets.UTF_8)
-                )
-            }.getOrNull()
-        } ?: throw IllegalStateException("Plugin has no valid manifest.json")
+        val manifest = readManifest(file)
+            ?: throw IllegalStateException("Plugin has no valid manifest.json")
+        val loader = createClassLoader(context, file)
 
         val className = manifest.pluginClassName
             ?: throw IllegalStateException("Plugin manifest has no pluginClassName")
@@ -134,5 +131,56 @@ object CloudStreamRuntime {
             if (api.name.isBlank() || api.name == "NONE") return@forEach
             out.add(CloudStreamProvider(api, installed))
         }
+    }
+
+    /** Reads `manifest.json` straight from the plugin archive; no class loader is involved. */
+    private fun readManifest(file: File): CloudStreamPluginManifest? =
+        runCatching {
+            ZipFile(file).use { zip ->
+                val entry = zip.getEntry("manifest.json") ?: return@use null
+                val text = zip.getInputStream(entry).use { stream ->
+                    stream.readBytes().toString(Charsets.UTF_8)
+                }
+                json.decodeFromString<CloudStreamPluginManifest>(text)
+            }
+        }.getOrNull()
+
+    /**
+     * A `.cs3` is a zip whose `classes.dex` holds the plugin code. Handing that archive to a
+     * [PathClassLoader] only works while Android accepts the zip itself as a code path, and it broke
+     * on newer releases ("Zip is not a valid dex path" / resource lookup failing), which left every
+     * installed plugin unloaded. Extracting `classes.dex` first and loading it with a
+     * [DexClassLoader] keeps the load independent of the archive format, and the archive path is
+     * still handed to the plugin through `BasePlugin.filename` for plugins that read their assets.
+     */
+    private fun createClassLoader(context: Context, file: File): ClassLoader {
+        val dex = runCatching { extractDex(context, file) }.getOrNull()
+        if (dex != null) {
+            return DexClassLoader(
+                dex.absolutePath,
+                dex.parentFile?.absolutePath,
+                null,
+                context.classLoader,
+            )
+        }
+        return PathClassLoader(file.absolutePath, context.classLoader)
+    }
+
+    private fun extractDex(context: Context, file: File): File {
+        val dir = File(context.codeCacheDir, "cloudstream-dex").apply { mkdirs() }
+        val base = file.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val stamp = "${file.length()}-${file.lastModified()}"
+        val dex = File(dir, "$base-$stamp.dex")
+        if (dex.isFile && dex.length() > 0) return dex
+        // Older builds of the same plugin are useless once this one is extracted.
+        dir.listFiles()?.filter { it.name.startsWith("$base-") }?.forEach { it.delete() }
+        ZipFile(file).use { zip ->
+            val entry = zip.getEntry("classes.dex")
+                ?: throw IllegalStateException("Plugin archive has no classes.dex")
+            zip.getInputStream(entry).use { input ->
+                dex.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+        return dex
     }
 }

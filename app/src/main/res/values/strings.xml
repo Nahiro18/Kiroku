@@ -145,6 +145,10 @@
     <string name="source_selector_empty_downloaded">Nothing downloaded for this title yet.</string>
     <string name="source_selector_empty_search">No source matches your search.</string>
     <string name="source_selector_cloudstream_failed">Your CloudStream plugins are installed but could not be loaded. Reinstall them from Sources.</string>
+    <string name="source_selector_cloudstream_failed_reason">Your CloudStream plugins are installed but could not be loaded (%1$s). Reinstall them from Sources.</string>
+    <string name="source_selector_kotatsu_manga_only">Kotatsu is a manga engine. Install a Kotatsu parser in Sources to read manga with it.</string>
+    <string name="source_selector_engine_unsupported">%1$s anime extensions are not available in Kiroku yet. Install an Aniyomi or CloudStream extension.</string>
+    <string name="stream_selection_empty_downloaded">This episode is not downloaded. Pick an Aniyomi or CloudStream source.</string>
     <string name="main_studio">Studio</string>
     <string name="genres">Genres</string>
     <string name="description">Synopsis</string>
