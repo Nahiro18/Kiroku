@@ -358,30 +358,30 @@ class ExtensionsActivity : AppCompatActivity() {
     }
 
     private fun mangaInstalled(): List<ExtensionItem> = buildList {
-        // Kotatsu parsers are manga sources too, so they belong in the same installed list.
-        if (KotatsuRuntime.isEnabled) {
-            KotatsuRuntime.sources.value.forEach { source ->
-                add(
-                    ExtensionItem(
-                        key = "kotatsu:${source.sourceId}",
-                        name = source.name,
-                        version = source.version?.takeIf { it.isNotBlank() }
-                            ?.let { "v$it" }
-                            .orEmpty(),
-                        language = source.language,
-                        engine = ExtensionEngine.KOTATSU,
-                        installed = true,
-                        iconUrl = source.iconUrl,
-                        onRemove = {
-                            lifecycleScope.launch {
-                                KotatsuRuntime.uninstall(source)
-                                snackString(getString(R.string.ext_mgr_removed, source.name))
-                                rebuild()
-                            }
-                        },
-                    )
+        // Kotatsu parsers are manga sources too, so they belong in the same installed list. They
+        // are listed from disk even while the Kotatsu engine is switched off, so switching an
+        // engine off never makes installed parsers look uninstalled.
+        KotatsuRuntime.sources.value.forEach { source ->
+            add(
+                ExtensionItem(
+                    key = "kotatsu:${source.sourceId}",
+                    name = source.name,
+                    version = source.version?.takeIf { it.isNotBlank() }
+                        ?.let { "v$it" }
+                        .orEmpty(),
+                    language = source.language,
+                    engine = ExtensionEngine.KOTATSU,
+                    installed = true,
+                    iconUrl = source.iconUrl,
+                    onRemove = {
+                        lifecycleScope.launch {
+                            KotatsuRuntime.uninstall(source)
+                            snackString(getString(R.string.ext_mgr_removed, source.name))
+                            rebuild()
+                        }
+                    },
                 )
-            }
+            )
         }
         addAll(
             mangaExtensionManager.installedExtensionsFlow.value.map { extension ->
@@ -465,8 +465,9 @@ class ExtensionsActivity : AppCompatActivity() {
         updateNovelTab()
 
         val allItems = itemsFor(currentTab, showInstalled)
+        // Installed extensions are files on the device and stay listed whatever the engine
+        // switch says; an engine switch only keeps its sources out of the catalogs.
         val visibleItems = allItems
-            .filter { it.engine.isEnabled }
             .filter { engineFilter == null || it.engine == engineFilter }
             .filter { languageFilter == null || it.language.ifBlank { "all" } == languageFilter }
             .filter { searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true) }

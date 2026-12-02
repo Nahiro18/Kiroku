@@ -171,7 +171,10 @@ object CloudStreamRuntime {
         val base = file.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val stamp = "${file.length()}-${file.lastModified()}"
         val dex = File(dir, "$base-$stamp.dex")
-        if (dex.isFile && dex.length() > 0) return dex
+        // Android 14+ refuses to load a dex the app can still write to ("Writable dex file ...
+        // is not allowed"), so a copy left writable by an earlier build is replaced instead of
+        // reused, and every freshly extracted copy is marked read-only before it is loaded.
+        if (dex.isFile && dex.length() > 0 && !dex.canWrite()) return dex
         // Older builds of the same plugin are useless once this one is extracted.
         dir.listFiles()?.filter { it.name.startsWith("$base-") }?.forEach { it.delete() }
         ZipFile(file).use { zip ->
@@ -180,6 +183,11 @@ object CloudStreamRuntime {
             zip.getInputStream(entry).use { input ->
                 dex.outputStream().use { output -> input.copyTo(output) }
             }
+        }
+        if (dex.canWrite() && !dex.setReadOnly()) {
+            throw IllegalStateException(
+                "Could not make the extracted classes.dex read-only, Android blocks writable dex files"
+            )
         }
         return dex
     }
