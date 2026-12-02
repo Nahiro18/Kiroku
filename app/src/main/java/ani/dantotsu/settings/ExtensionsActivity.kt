@@ -1,5 +1,6 @@
 package ani.dantotsu.settings
 
+import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.os.Bundle
@@ -9,6 +10,7 @@ import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
@@ -41,6 +43,7 @@ import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.snackString
 import ani.dantotsu.statusBarHeight
 import ani.dantotsu.themes.ThemeManager
+import ani.dantotsu.util.Logger
 import ani.dantotsu.util.customAlertDialog
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.tabs.TabLayout
@@ -732,8 +735,9 @@ class ExtensionsActivity : AppCompatActivity() {
     }
 
     /**
-     * Downloads an Aniyomi anime extension APK from its repository and hands it to the
-     * extension runtime, which is the component that actually loads anime extensions.
+     * Downloads an Aniyomi anime extension APK from its repository, copies it into the folder the
+     * extension runtime scans and opens it with the phone's package installer, so the extension is
+     * also installed as a normal app instead of only living inside Kiroku.
      */
     private fun installAnime(extension: AnimeExtension.Available) {
         snackString(getString(R.string.ext_mgr_installing, extension.name))
@@ -752,15 +756,25 @@ class ExtensionsActivity : AppCompatActivity() {
                         response.body.bytes()
                     }
                     if (bytes.isEmpty()) error("Empty download")
-                    val apk = File(cacheDir, "aniyomi-${extension.pkgName}.apk")
+                    val apkDir = File(cacheDir, "aniyomi-install").apply { mkdirs() }
+                    // Every package handed to the installer keeps its own copy until the next
+                    // install, because the installer reads the file after this method returns.
+                    apkDir.listFiles()?.forEach { it.delete() }
+                    val apk = File(apkDir, "aniyomi-${extension.pkgName}.apk")
                     apk.writeBytes(bytes)
+                    // The runtime consumes its own copy; the one handed to the package installer
+                    // has to stay on disk because the installer reads it after this returns.
+                    val runtimeCopy = File(cacheDir, "aniyomi-runtime.apk")
+                    runtimeCopy.writeBytes(bytes)
                     try {
-                        ExtensionRuntime.install(apk)
+                        ExtensionRuntime.install(runtimeCopy)
                     } finally {
-                        apk.delete()
+                        runtimeCopy.delete()
                     }
+                    apk
                 }
             }
+            result.onSuccess { apk -> launchPackageInstaller(apk) }
             val failed = result.isFailure || ExtensionRuntime.message.value != null
             snackString(
                 getString(
@@ -771,6 +785,23 @@ class ExtensionsActivity : AppCompatActivity() {
             rebuild()
         }
     }
+
+    /**
+     * Hands a downloaded APK to the phone's package manager: the same "Install this app?" dialog
+     * Android shows for a browser download. Returns false when no installer is available.
+     */
+    private fun launchPackageInstaller(apk: File): Boolean =
+        runCatching {
+            val uri = FileProvider.getUriForFile(this, "$packageName.provider", apk)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        }.onFailure {
+            Logger.log("Extensions: could not open the package installer: ${it.message}")
+        }.getOrDefault(false)
 
     private fun installManga(extension: MangaExtension.Available) {
         snackString(getString(R.string.ext_mgr_installing, extension.name))

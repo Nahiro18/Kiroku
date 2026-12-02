@@ -8,7 +8,9 @@ import com.lagradost.cloudstream3.plugins.BasePlugin
 import ani.dantotsu.util.Logger
 import dalvik.system.DexClassLoader
 import dalvik.system.PathClassLoader
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -68,6 +70,11 @@ object CloudStreamRuntime {
                 return@withLock
             }
             CloudStreamApp.context = context
+            // A dex copy left behind by an earlier build can be in a state ART refuses to load,
+            // so the extracted copies are always rebuilt from the archives on reload.
+            runCatching {
+                File(context.codeCacheDir, "cloudstream-dex").listFiles()?.forEach { it.delete() }
+            }
             val installed = CloudStreamExtensionManager.installed.value
             APIHolder.allProviders.clear()
             val providers = mutableListOf<CloudStreamProvider>()
@@ -106,14 +113,29 @@ object CloudStreamRuntime {
         }
         val manifest = readManifest(file)
             ?: throw IllegalStateException("Plugin has no valid manifest.json")
-        val loader = createClassLoader(context, file)
 
         val className = manifest.pluginClassName
             ?: throw IllegalStateException("Plugin manifest has no pluginClassName")
 
         val before: Set<MainAPI> = APIHolder.allProviders.toSet()
-        val pluginClass = loader.loadClass(className)
-        val instance = pluginClass.getDeclaredConstructor().newInstance() as? BasePlugin
+        var pluginClass: Class<*>? = null
+        var lastError: Throwable? = null
+        for (loader in createClassLoaders(context, file)) {
+            try {
+                pluginClass = loader.loadClass(className)
+                break
+            } catch (t: Throwable) {
+                lastError = t
+                Logger.log(
+                    "CloudStream: ${file.name} could not load $className with " +
+                        "${loader.javaClass.simpleName}: ${t.message}"
+                )
+            }
+        }
+        val resolved = pluginClass ?: throw IllegalStateException(
+            lastError?.message ?: "$className could not be loaded from ${file.name}"
+        )
+        val instance = resolved.getDeclaredConstructor().newInstance() as? BasePlugin
             ?: throw IllegalStateException("$className does not extend BasePlugin")
         instance.filename = file.absolutePath
         instance.load()
@@ -146,49 +168,90 @@ object CloudStreamRuntime {
         }.getOrNull()
 
     /**
-     * A `.cs3` is a zip whose `classes.dex` holds the plugin code. Handing that archive to a
-     * [PathClassLoader] only works while Android accepts the zip itself as a code path, and it broke
-     * on newer releases ("Zip is not a valid dex path" / resource lookup failing), which left every
-     * installed plugin unloaded. Extracting `classes.dex` first and loading it with a
-     * [DexClassLoader] keeps the load independent of the archive format, and the archive path is
-     * still handed to the plugin through `BasePlugin.filename` for plugins that read their assets.
+     * Two ways of loading the plugin code, tried in order.
+     *
+     * First the archive itself, exactly like CloudStream does: ART reads `classes.dex` out of the
+     * zip and the plugin keeps access to its own resources. Then a re-packed jar holding every dex
+     * the archive ships (`classes.dex`, `classes2.dex`, ...), which is what makes plugins that were
+     * built multi-dex load at all.
+     *
+     * Android 14+ only accepts a code path the app cannot write to, so both the archive and the
+     * re-packed jar are marked read-only before they are handed to ART.
      */
-    private fun createClassLoader(context: Context, file: File): ClassLoader {
-        val dex = runCatching { extractDex(context, file) }.getOrNull()
-        if (dex != null) {
-            return DexClassLoader(
-                dex.absolutePath,
-                dex.parentFile?.absolutePath,
-                null,
-                context.classLoader,
-            )
+    private fun createClassLoaders(context: Context, file: File): List<ClassLoader> {
+        runCatching { if (file.canWrite()) file.setReadOnly() }
+            .onFailure { Logger.log("CloudStream: could not make ${file.name} read-only: ${it.message}") }
+        val loaders = mutableListOf<ClassLoader>()
+        runCatching { PathClassLoader(file.absolutePath, context.classLoader) }
+            .onSuccess { loaders += it }
+            .onFailure {
+                Logger.log("CloudStream: archive loader failed for ${file.name}: ${it.message}")
+            }
+        runCatching { repackedDexLoader(context, file) }
+            .onSuccess { loaders += it }
+            .onFailure {
+                Logger.log("CloudStream: extracted dex loader failed for ${file.name}: ${it.message}")
+            }
+        if (loaders.isEmpty()) {
+            throw IllegalStateException("Could not create a class loader for ${file.name}")
         }
-        return PathClassLoader(file.absolutePath, context.classLoader)
+        return loaders
     }
 
-    private fun extractDex(context: Context, file: File): File {
+    private fun repackedDexLoader(context: Context, file: File): ClassLoader {
+        val jar = extractDexJar(context, file)
+        val oat = File(context.codeCacheDir, "cloudstream-oat").apply { mkdirs() }
+        return DexClassLoader(
+            jar.absolutePath,
+            oat.absolutePath,
+            null,
+            context.classLoader,
+        )
+    }
+
+    /**
+     * Copies every dex of the archive into one jar named `classes.dex`, `classes2.dex`, ... so ART
+     * sees all of them. A copy left writable by an earlier build is thrown away and rebuilt, and
+     * the finished jar is marked read-only: Android 14+ refuses to load a writable dex.
+     */
+    private fun extractDexJar(context: Context, file: File): File {
         val dir = File(context.codeCacheDir, "cloudstream-dex").apply { mkdirs() }
         val base = file.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val stamp = "${file.length()}-${file.lastModified()}"
-        val dex = File(dir, "$base-$stamp.dex")
-        // Android 14+ refuses to load a dex the app can still write to ("Writable dex file ...
-        // is not allowed"), so a copy left writable by an earlier build is replaced instead of
-        // reused, and every freshly extracted copy is marked read-only before it is loaded.
-        if (dex.isFile && dex.length() > 0 && !dex.canWrite()) return dex
+        val jar = File(dir, "$base-$stamp.jar")
+        if (jar.isFile && jar.length() > 0 && !jar.canWrite()) return jar
         // Older builds of the same plugin are useless once this one is extracted.
         dir.listFiles()?.filter { it.name.startsWith("$base-") }?.forEach { it.delete() }
-        ZipFile(file).use { zip ->
-            val entry = zip.getEntry("classes.dex")
-                ?: throw IllegalStateException("Plugin archive has no classes.dex")
-            zip.getInputStream(entry).use { input ->
-                dex.outputStream().use { output -> input.copyTo(output) }
+        val dexes = ZipFile(file).use { zip ->
+            zip.entries().toList()
+                .filter { !it.isDirectory && DEX_ENTRY.matches(it.name) }
+                .sortedBy { dexEntryNumber(it.name) }
+                .map { entry ->
+                    val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                    dexEntryNumber(entry.name) to bytes
+                }
+        }
+        if (dexes.isEmpty()) throw IllegalStateException("Plugin archive has no classes.dex")
+        ZipOutputStream(jar.outputStream()).use { zip ->
+            dexes.forEachIndexed { index, (_, bytes) ->
+                val name = if (index == 0) "classes.dex" else "classes${index + 1}.dex"
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(bytes)
+                zip.closeEntry()
             }
         }
-        if (dex.canWrite() && !dex.setReadOnly()) {
+        if (jar.length() <= 0L) throw IllegalStateException("Extracted plugin dex is empty")
+        if (jar.canWrite() && !jar.setReadOnly()) {
             throw IllegalStateException(
-                "Could not make the extracted classes.dex read-only, Android blocks writable dex files"
+                "Could not make the extracted plugin dex read-only, Android blocks writable dex files"
             )
         }
-        return dex
+        return jar
     }
+
+    private fun dexEntryNumber(name: String): Int =
+        DEX_ENTRY.matchEntire(name)?.groupValues?.get(1)
+            ?.toIntOrNull() ?: 1
+
+    private val DEX_ENTRY = Regex("classes(\\d*)\\.dex")
 }
