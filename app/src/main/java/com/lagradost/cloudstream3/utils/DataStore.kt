@@ -25,9 +25,12 @@ class PreferenceDelegate<T : Any>(
 
     private var cache: T? = null
 
+    @Suppress("UNCHECKED_CAST")
     operator fun getValue(self: Any?, property: KProperty<*>): T =
-        cache ?: com.lagradost.cloudstream3.CloudStreamApp.getKeyClass(key, klass.java)
-            ?: default
+        cache ?: com.lagradost.cloudstream3.CloudStreamApp.getKeyClass<T>(
+            key,
+            klass.java as Class<T>
+        ) ?: default
 
     operator fun setValue(self: Any?, property: KProperty<*>, t: T?) {
         cache = t

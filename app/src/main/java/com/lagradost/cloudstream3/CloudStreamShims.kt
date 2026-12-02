@@ -55,7 +55,7 @@ class CloudStreamApp {
         }
 
         @JvmStatic
-        fun <T> removeKey(key: String) {
+        fun removeKey(key: String) {
             prefs()?.edit()?.remove(key)?.apply()
         }
 
