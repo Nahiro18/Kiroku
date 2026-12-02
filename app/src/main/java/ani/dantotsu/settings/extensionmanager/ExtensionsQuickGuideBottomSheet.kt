@@ -51,7 +51,11 @@ class ExtensionsQuickGuideBottomSheet : BottomSheetDialogFragment() {
 
     private fun bindRuntimeStatus() {
         val context = requireContext()
-        val active = ExtensionRuntime.isEnabled
+        // One working engine is enough: the status used to follow only the Tachiyomi switch, so a
+        // phone with CloudStream (or Kotatsu) switched on still read "Extension Runtime Inactive"
+        // while those sources worked fine.
+        val enabledEngines = ExtensionEngine.entries.filter { it.isEnabled }
+        val active = enabledEngines.isNotEmpty() || ExtensionRuntime.isEnabled
         val activeColor = ContextCompat.getColor(context, R.color.ext_mgr_active_green)
         val mutedColor = MaterialColors.getColor(
             binding.runtimeStatusTitle,
@@ -62,7 +66,14 @@ class ExtensionsQuickGuideBottomSheet : BottomSheetDialogFragment() {
             binding.runtimeStatusTitle.setTextColor(activeColor)
             binding.runtimeStatusIcon.imageTintList = ColorStateList.valueOf(activeColor)
             binding.runtimeStatusIcon.setImageResource(R.drawable.ic_circle_check)
-            binding.runtimeStatusDescription.setText(R.string.ext_mgr_guide_status_active_desc)
+            binding.runtimeStatusDescription.text = if (enabledEngines.isEmpty()) {
+                getString(R.string.ext_mgr_guide_status_active_desc)
+            } else {
+                getString(
+                    R.string.ext_mgr_guide_status_active_engines,
+                    enabledEngines.joinToString(", ") { it.label },
+                )
+            }
         } else {
             binding.runtimeStatusTitle.setText(R.string.ext_mgr_guide_status_inactive)
             binding.runtimeStatusTitle.setTextColor(mutedColor)

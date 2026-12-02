@@ -47,11 +47,17 @@ object KotatsuRuntime {
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
 
-    /** Kotatsu is a manga engine: it needs the runtime enabled and the Kotatsu engine switched on. */
+    /**
+     * Kotatsu is its own manga engine and only its own switch decides whether it runs.
+     *
+     * It used to also require the Tachiyomi switch, so turning the Aniyomi engine off silently
+     * removed every Kotatsu parser as well, even though the runtime host they need is always
+     * loaded.
+     */
     val isEnabled: Boolean
         get() = runCatching {
-            ExtensionRuntime.isEnabled && PrefManager.getVal<Boolean>(PrefName.EngineKotatsu)
-        }.getOrDefault(false)
+            PrefManager.getVal<Boolean>(PrefName.EngineKotatsu)
+        }.getOrDefault(true)
 
     private fun context(): Context? = App.instance ?: App.context
 

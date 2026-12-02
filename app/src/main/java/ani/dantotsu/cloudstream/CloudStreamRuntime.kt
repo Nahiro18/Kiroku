@@ -1,6 +1,8 @@
 package ani.dantotsu.cloudstream
 
 import android.content.Context
+import android.content.res.AssetManager
+import android.content.res.Resources
 import android.os.Build
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.CloudStreamApp
@@ -148,16 +150,34 @@ object CloudStreamRuntime {
         val instance = created as? BasePlugin
             ?: throw IllegalStateException("$className does not extend BasePlugin")
         instance.filename = file.absolutePath
+        val plugin = instance as? Plugin
+        // Plugins that ship strings/layouts read them from `Plugin.resources`; CloudStream fills
+        // it from the archive before `load()` and without it those plugins crash while loading
+        // and register no provider at all.
+        if (plugin != null && manifest.requiresResources) {
+            runCatching { plugin.resources = archiveResources(context, file) }
+                .onFailure {
+                    Logger.log(
+                        "CloudStream: could not attach resources to ${installed.displayName}: " +
+                            "${it.message}"
+                    )
+                }
+        }
         // CloudStream loads a `Plugin` through `load(context)` and only falls back to the
         // no-argument `load()` for older plugins that extend `BasePlugin` directly. Extensions
         // written for current CloudStream register their providers in `load(context)`, so calling
         // `load()` for every plugin silently left those plugins without any provider.
-        val plugin = instance as? Plugin
-        if (plugin != null) {
-            plugin.load(context)
-        } else {
-            instance.load()
+        //
+        // A plugin can register its providers and *then* throw (a failing extractor registration,
+        // an optional settings hook). Those providers are already valid, so the failure is kept
+        // aside and only reported when the plugin produced nothing at all.
+        var loadError: Throwable? = null
+        try {
+            if (plugin != null) plugin.load(context) else instance.load()
+        } catch (t: Throwable) {
+            loadError = t
         }
+
         val added = (APIHolder.allProviders.toSet() - before).toMutableSet()
 
         if (added.isEmpty()) {
@@ -168,10 +188,30 @@ object CloudStreamRuntime {
             added.addAll(registered)
         }
 
-        added.forEach { api ->
-            if (api.name.isBlank() || api.name == "NONE") return@forEach
-            out.add(CloudStreamProvider(api, installed))
+        val usable = added.filter { it.name.isNotBlank() && it.name != "NONE" }
+        usable.forEach { api -> out.add(CloudStreamProvider(api, installed)) }
+
+        if (usable.isEmpty()) {
+            throw loadError ?: IllegalStateException("${installed.displayName} registered no provider")
         }
+        if (loadError != null) {
+            Logger.log(
+                "CloudStream: ${installed.displayName} registered ${usable.size} provider(s) but " +
+                    "load reported ${loadError.message ?: loadError.javaClass.simpleName}"
+            )
+        }
+    }
+
+    /**
+     * Resources of the plugin archive, attached the same way CloudStream does it: an
+     * [AssetManager] that also knows the archive path, wrapped in a [Resources] for the plugin.
+     */
+    @Suppress("DEPRECATION")
+    private fun archiveResources(context: Context, file: File): Resources {
+        val assets = AssetManager::class.java.getDeclaredConstructor().newInstance()
+        AssetManager::class.java.getMethod("addAssetPath", String::class.java)
+            .invoke(assets, file.absolutePath)
+        return Resources(assets, context.resources.displayMetrics, context.resources.configuration)
     }
 
     /** Reads `manifest.json` straight from the plugin archive; no class loader is involved. */
