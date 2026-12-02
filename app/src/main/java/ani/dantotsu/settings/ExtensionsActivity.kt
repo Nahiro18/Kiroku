@@ -240,11 +240,12 @@ class ExtensionsActivity : AppCompatActivity() {
     /**
      * The installed list is filled by the extension runtime, which connects asynchronously at
      * startup. Opening this screen before that finishes showed an empty "Installed" list, so the
-     * screen asks the runtime to connect as soon as it appears.
+     * screen asks the runtime to connect as soon as it appears — also while the Tachiyomi engine
+     * is switched off, because that switch hides catalogs, not what is already installed.
      */
     private fun connectRuntime() {
         lifecycleScope.launch {
-            if (ExtensionRuntime.isEnabled && !ExtensionRuntime.isReady()) {
+            if (!ExtensionRuntime.isReady()) {
                 runCatching { ExtensionRuntime.connect() }
             }
             // Kotatsu parsers are listed by the same runtime; read them once it is up.
@@ -261,8 +262,9 @@ class ExtensionsActivity : AppCompatActivity() {
     }
 
     private fun animeInstalled(): List<ExtensionItem> = buildList {
-        if (ExtensionRuntime.isEnabled) {
-            ExtensionRuntime.sources.value.forEach { source ->
+        // Installed sources are read from disk whatever the engine switch says: turning the
+        // engine off hides catalogs, never the extensions that are already installed.
+        ExtensionRuntime.sources.value.forEach { source ->
                 add(
                     ExtensionItem(
                         key = "runtime:${source.packageName ?: source.sourceId}",
@@ -282,7 +284,6 @@ class ExtensionsActivity : AppCompatActivity() {
                     )
                 )
             }
-        }
         CloudStreamExtensionManager.installed.value.forEach { plugin ->
             add(
                 ExtensionItem(
@@ -735,16 +736,20 @@ class ExtensionsActivity : AppCompatActivity() {
     }
 
     /**
-     * Downloads an Aniyomi anime extension APK from its repository, copies it into the folder the
-     * extension runtime scans and opens it with the phone's package installer, so the extension is
-     * also installed as a normal app instead of only living inside Kiroku.
+     * Downloads an Aniyomi anime extension APK from its repository.
+     *
+     * The Tachiyomi / Aniyomi engine switch decides how it is installed:
+     * - engine on: the APK goes to the in-app extension runtime, exactly as before this release,
+     *   so the source is available inside Kiroku and no package installer is opened;
+     * - engine off: the APK is downloaded and opened with the phone's package installer, so the
+     *   extension is installed as a normal app on the device.
      */
     private fun installAnime(extension: AnimeExtension.Available) {
         snackString(getString(R.string.ext_mgr_installing, extension.name))
+        val runtimeInstall = ExtensionRuntime.isEnabled
         lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    if (!ExtensionRuntime.isEnabled) ExtensionRuntime.setEnabled(true)
                     val url = githubApi.getAnimeApkUrl(extension)
                     val bytes = networkService.client.newCall(
                         Request.Builder()
@@ -756,26 +761,33 @@ class ExtensionsActivity : AppCompatActivity() {
                         response.body.bytes()
                     }
                     if (bytes.isEmpty()) error("Empty download")
-                    val apkDir = File(cacheDir, "aniyomi-install").apply { mkdirs() }
-                    // Every package handed to the installer keeps its own copy until the next
-                    // install, because the installer reads the file after this method returns.
-                    apkDir.listFiles()?.forEach { it.delete() }
-                    val apk = File(apkDir, "aniyomi-${extension.pkgName}.apk")
-                    apk.writeBytes(bytes)
-                    // The runtime consumes its own copy; the one handed to the package installer
-                    // has to stay on disk because the installer reads it after this returns.
-                    val runtimeCopy = File(cacheDir, "aniyomi-runtime.apk")
-                    runtimeCopy.writeBytes(bytes)
-                    try {
-                        ExtensionRuntime.install(runtimeCopy)
-                    } finally {
-                        runtimeCopy.delete()
+                    if (runtimeInstall) {
+                        // Engine on: the runtime consumes its own copy and nothing reaches the
+                        // package installer.
+                        val runtimeCopy = File(cacheDir, "aniyomi-runtime.apk")
+                        runtimeCopy.writeBytes(bytes)
+                        try {
+                            ExtensionRuntime.install(runtimeCopy)
+                        } finally {
+                            runtimeCopy.delete()
+                        }
+                        null
+                    } else {
+                        // Engine off: the APK has to stay on disk because the installer reads it
+                        // after this method returns.
+                        val apkDir = File(cacheDir, "aniyomi-install").apply { mkdirs() }
+                        apkDir.listFiles()?.forEach { it.delete() }
+                        File(apkDir, "aniyomi-${extension.pkgName}.apk").apply { writeBytes(bytes) }
                     }
-                    apk
                 }
             }
-            result.onSuccess { apk -> launchPackageInstaller(apk) }
-            val failed = result.isFailure || ExtensionRuntime.message.value != null
+            var installerOpened = false
+            result.onSuccess { apk ->
+                if (apk != null) installerOpened = launchPackageInstaller(apk)
+            }
+            val failed = result.isFailure ||
+                (runtimeInstall && ExtensionRuntime.message.value != null) ||
+                (!runtimeInstall && result.getOrNull() != null && !installerOpened)
             snackString(
                 getString(
                     if (failed) R.string.ext_mgr_install_failed else R.string.ext_mgr_installed_ok,

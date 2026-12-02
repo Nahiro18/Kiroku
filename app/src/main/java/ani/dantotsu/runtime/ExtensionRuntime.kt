@@ -84,11 +84,17 @@ object ExtensionRuntime {
     /** Invoked when the installed runtime sources change; rebuilds the source list. */
     var onExtensionsChanged: (() -> Unit)? = null
 
+    /**
+     * The "Tachiyomi / Aniyomi Engine" switch is the single source of truth: it decides whether
+     * extensions run inside Kiroku or are installed by the phone instead, so the separate
+     * [PrefName.ExtensionRuntimeEnabled] flag follows it rather than drifting apart from it.
+     */
     val isEnabled: Boolean
-        get() = runCatching { PrefManager.getVal<Boolean>(PrefName.ExtensionRuntimeEnabled) }
-            .getOrDefault(false)
+        get() = runCatching { PrefManager.getVal<Boolean>(PrefName.EngineTachiyomi) }
+            .getOrDefault(true)
 
     fun setEnabled(enabled: Boolean) {
+        PrefManager.setVal(PrefName.EngineTachiyomi, enabled)
         PrefManager.setVal(PrefName.ExtensionRuntimeEnabled, enabled)
         onExtensionsChanged?.invoke()
         if (enabled) scope.launch { connect() }
