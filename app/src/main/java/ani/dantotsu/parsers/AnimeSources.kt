@@ -70,10 +70,11 @@ object AnimeSources : WatchSources() {
 
     /**
      * Extensions executed by the extension runtime host. The runtime keeps the packages, so
-     * this only reads its current extension list.
+     * this only reads its current extension list. The Tachiyomi engine switch only chooses how
+     * an extension is installed, never whether an installed one is offered as a source.
      */
     private fun createParsersFromRuntime(): List<Lazier<BaseParser>> =
-        if (!ExtensionRuntime.isEnabled) emptyList() else ExtensionRuntime.parsers()
+        ExtensionRuntime.parsers()
 
     private fun sortPinnedAnimeSources(
         sources: List<Lazier<BaseParser>>,

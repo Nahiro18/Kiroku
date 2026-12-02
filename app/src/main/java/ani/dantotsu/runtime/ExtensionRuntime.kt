@@ -85,9 +85,11 @@ object ExtensionRuntime {
     var onExtensionsChanged: (() -> Unit)? = null
 
     /**
-     * The "Tachiyomi / Aniyomi Engine" switch is the single source of truth: it decides whether
-     * extensions run inside Kiroku or are installed by the phone instead, so the separate
-     * [PrefName.ExtensionRuntimeEnabled] flag follows it rather than drifting apart from it.
+     * The "Tachiyomi / Aniyomi Engine" switch is the single source of truth for *how* anime
+     * extensions are installed (runtime vs. the phone's package installer). It deliberately does
+     * not gate anything that is already installed: switching it off must never hide an installed
+     * extension from the sources or the picker, and [PrefName.ExtensionRuntimeEnabled] follows it
+     * rather than drifting apart from it.
      */
     val isEnabled: Boolean
         get() = runCatching { PrefManager.getVal<Boolean>(PrefName.EngineTachiyomi) }
@@ -328,13 +330,11 @@ object ExtensionRuntime {
     }
 
     /** One parser per source installed in the runtime. */
-    fun parsers(): List<Lazier<BaseParser>> {
-        if (!isEnabled) return emptyList()
-        return _sources.value.map { source ->
+    fun parsers(): List<Lazier<BaseParser>> =
+        _sources.value.map { source ->
             Lazier<BaseParser>(
                 { BridgeAnimeParser(source) },
                 source.name,
             )
         }
-    }
 }

@@ -1247,6 +1247,7 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="ext_mgr_uninstall_title">Uninstall extension</string>
     <string name="ext_mgr_uninstall_desc">Remove %1$s and its sources from this device?</string>
     <string name="ext_mgr_removed">%1$s removed</string>
+    <string name="ext_mgr_uninstall_failed">Could not open the uninstaller for %1$s</string>
     <string name="ext_mgr_installing">Installing %1$s…</string>
     <string name="ext_mgr_install_failed">Could not install %1$s</string>
     <string name="ext_mgr_installed_ok">%1$s installed</string>

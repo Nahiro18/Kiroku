@@ -3,6 +3,7 @@ package ani.dantotsu.settings
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.View
@@ -47,6 +48,7 @@ import ani.dantotsu.util.Logger
 import ani.dantotsu.util.customAlertDialog
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.tabs.TabLayout
+import com.universalruntime.core.model.ExtensionInfo
 import eu.kanade.tachiyomi.extension.anime.model.AnimeExtension
 import eu.kanade.tachiyomi.extension.api.ExtensionGithubApi
 import eu.kanade.tachiyomi.extension.manga.MangaExtensionManager
@@ -100,6 +102,9 @@ class ExtensionsActivity : AppCompatActivity() {
     private val collapsedSections = mutableSetOf<String>()
     private var novelTabVisible = false
     private var updatingTabs = false
+
+    /** True while the system uninstaller is open for an extension installed as an app. */
+    private var awaitingPackageUninstall = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -275,12 +280,7 @@ class ExtensionsActivity : AppCompatActivity() {
                         installed = true,
                         iconUrl = source.iconUrl,
                         updateAvailable = source.hasUpdate,
-                        onRemove = {
-                            lifecycleScope.launch {
-                                ExtensionRuntime.uninstall(source)
-                                rebuild()
-                            }
-                        },
+                        onRemove = { removeAnime(source) },
                     )
                 )
             }
@@ -718,6 +718,45 @@ class ExtensionsActivity : AppCompatActivity() {
         MangaSources.pinnedMangaSources = updated
         MangaSources.performReorderMangaSources()
         rebuild()
+    }
+
+    /**
+     * Removes an Aniyomi anime extension.
+     *
+     * Extensions installed with the phone's package installer (the engine-off install path) are
+     * normal apps, not files inside Kiroku, so the system uninstaller is opened for them. The ones
+     * the runtime installed itself live in its private folder and are deleted there directly.
+     */
+    private fun removeAnime(source: ExtensionInfo) {
+        confirmUninstall(source.name) {
+            val packageName = source.packageName
+            if (source.isShared && packageName != null) {
+                awaitingPackageUninstall = true
+                val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName"))
+                val opened = runCatching { startActivity(intent) }.isSuccess
+                if (!opened) {
+                    awaitingPackageUninstall = false
+                    snackString(getString(R.string.ext_mgr_uninstall_failed, source.name))
+                }
+            } else {
+                lifecycleScope.launch {
+                    ExtensionRuntime.uninstall(source)
+                    snackString(getString(R.string.ext_mgr_removed, source.name))
+                    rebuild()
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Back from the system uninstaller: re-read what is still installed on the device.
+        if (!awaitingPackageUninstall) return
+        awaitingPackageUninstall = false
+        lifecycleScope.launch {
+            runCatching { ExtensionRuntime.refresh() }
+            rebuild()
+        }
     }
 
     private fun confirmUninstall(name: String, onConfirm: () -> Unit) {
