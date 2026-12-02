@@ -9,6 +9,7 @@ import androidx.recyclerview.widget.RecyclerView
 import ani.dantotsu.BottomSheetDialogFragment
 import ani.dantotsu.databinding.BottomSheetManageEnginesBinding
 import ani.dantotsu.databinding.ItemEngineToggleBinding
+import ani.dantotsu.runtime.ExtensionRuntime
 
 /**
  * "Manage Extension Engines" sheet: every external runtime engine with an enable switch.
@@ -63,6 +64,9 @@ class ManageEnginesBottomSheet : BottomSheetDialogFragment() {
             binding.engineSwitch.isChecked = engine.isEnabled
             binding.engineSwitch.setOnCheckedChangeListener { _, checked ->
                 engine.setEnabled(checked)
+                // The runtime lives or dies with the Tachiyomi / Aniyomi engine: on means
+                // extensions run inside Kiroku, off means they are installed by the phone.
+                if (engine == ExtensionEngine.TACHIYOMI) ExtensionRuntime.setEnabled(checked)
                 onChanged?.invoke()
             }
             binding.root.setOnClickListener {

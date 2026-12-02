@@ -1,12 +1,14 @@
 package ani.dantotsu.cloudstream
 
 import android.content.Context
+import android.os.Build
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.plugins.BasePlugin
 import ani.dantotsu.util.Logger
 import dalvik.system.DexClassLoader
+import dalvik.system.InMemoryDexClassLoader
 import dalvik.system.PathClassLoader
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -20,6 +22,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.nio.ByteBuffer
 
 data class CloudStreamProvider(
     val api: MainAPI,
@@ -168,20 +171,28 @@ object CloudStreamRuntime {
         }.getOrNull()
 
     /**
-     * Two ways of loading the plugin code, tried in order.
+     * Three ways of loading the plugin code, tried in order.
      *
-     * First the archive itself, exactly like CloudStream does: ART reads `classes.dex` out of the
-     * zip and the plugin keeps access to its own resources. Then a re-packed jar holding every dex
-     * the archive ships (`classes.dex`, `classes2.dex`, ...), which is what makes plugins that were
-     * built multi-dex load at all.
+     * First every dex byte of the archive, straight into memory: nothing is written to disk, so
+     * file permissions and stale cache entries cannot break loading. Then the archive itself,
+     * exactly like CloudStream does, and finally a re-packed jar holding every dex the archive
+     * ships (`classes.dex`, `classes2.dex`, ...) for older devices and multi-dex plugins.
      *
      * Android 14+ only accepts a code path the app cannot write to, so both the archive and the
      * re-packed jar are marked read-only before they are handed to ART.
      */
     private fun createClassLoaders(context: Context, file: File): List<ClassLoader> {
+        val loaders = mutableListOf<ClassLoader>()
+        // In-memory loading comes first: ART reads the dex bytes straight from the archive, so a
+        // file permission or a stale cache can never stop the plugin from loading. This is also
+        // what makes plugins work on Android 14+, which refuses to load a writable dex file.
+        runCatching { inMemoryLoader(context, file) }
+            .onSuccess { loaders += it }
+            .onFailure {
+                Logger.log("CloudStream: in-memory loader failed for ${file.name}: ${it.message}")
+            }
         runCatching { if (file.canWrite()) file.setReadOnly() }
             .onFailure { Logger.log("CloudStream: could not make ${file.name} read-only: ${it.message}") }
-        val loaders = mutableListOf<ClassLoader>()
         runCatching { PathClassLoader(file.absolutePath, context.classLoader) }
             .onSuccess { loaders += it }
             .onFailure {
@@ -196,6 +207,28 @@ object CloudStreamRuntime {
             throw IllegalStateException("Could not create a class loader for ${file.name}")
         }
         return loaders
+    }
+
+    /**
+     * Loads every dex of the archive from memory. `InMemoryDexClassLoader` takes dex buffers, so
+     * nothing is written to disk and Android cannot reject the plugin as a writable or stale dex.
+     */
+    private fun inMemoryLoader(context: Context, file: File): ClassLoader {
+        val dexes = readDexEntries(file)
+        if (dexes.isEmpty()) throw IllegalStateException("Plugin archive has no classes.dex")
+        Logger.log("CloudStream: ${file.name} ships ${dexes.size} dex file(s)")
+        val buffers = dexes.map { bytes ->
+            ByteBuffer.allocateDirect(bytes.size).apply {
+                put(bytes)
+                position(0)
+            }
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            InMemoryDexClassLoader(buffers.toTypedArray(), context.classLoader)
+        } else {
+            // API 26 only accepts a single buffer; multi-dex plugins fall back to the file loaders.
+            InMemoryDexClassLoader(buffers.first(), context.classLoader)
+        }
     }
 
     private fun repackedDexLoader(context: Context, file: File): ClassLoader {
@@ -222,18 +255,10 @@ object CloudStreamRuntime {
         if (jar.isFile && jar.length() > 0 && !jar.canWrite()) return jar
         // Older builds of the same plugin are useless once this one is extracted.
         dir.listFiles()?.filter { it.name.startsWith("$base-") }?.forEach { it.delete() }
-        val dexes = ZipFile(file).use { zip ->
-            zip.entries().toList()
-                .filter { !it.isDirectory && DEX_ENTRY.matches(it.name) }
-                .sortedBy { dexEntryNumber(it.name) }
-                .map { entry ->
-                    val bytes = zip.getInputStream(entry).use { it.readBytes() }
-                    dexEntryNumber(entry.name) to bytes
-                }
-        }
+        val dexes = readDexEntries(file)
         if (dexes.isEmpty()) throw IllegalStateException("Plugin archive has no classes.dex")
         ZipOutputStream(jar.outputStream()).use { zip ->
-            dexes.forEachIndexed { index, (_, bytes) ->
+            dexes.forEachIndexed { index, bytes ->
                 val name = if (index == 0) "classes.dex" else "classes${index + 1}.dex"
                 zip.putNextEntry(ZipEntry(name))
                 zip.write(bytes)
@@ -248,6 +273,15 @@ object CloudStreamRuntime {
         }
         return jar
     }
+
+    /** Every dex entry of the archive, in `classes.dex`, `classes2.dex`, ... order. */
+    private fun readDexEntries(file: File): List<ByteArray> =
+        ZipFile(file).use { zip ->
+            zip.entries().toList()
+                .filter { !it.isDirectory && DEX_ENTRY.matches(it.name) }
+                .sortedBy { dexEntryNumber(it.name) }
+                .map { entry -> zip.getInputStream(entry).use { it.readBytes() } }
+        }
 
     private fun dexEntryNumber(name: String): Int =
         DEX_ENTRY.matchEntire(name)?.groupValues?.get(1)
