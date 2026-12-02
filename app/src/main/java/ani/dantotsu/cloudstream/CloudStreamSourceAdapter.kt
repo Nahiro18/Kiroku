@@ -89,7 +89,7 @@ class CloudStreamSourceAdapter(
             null
         } ?: return emptyList()
 
-        return when (response) {
+        val episodes = when (response) {
             is TvSeriesLoadResponse -> response.episodes.toKirokuEpisodes(response.name)
             is AnimeLoadResponse -> {
                 val list = selectEpisodes(response)
@@ -112,6 +112,13 @@ class CloudStreamSourceAdapter(
             }
             else -> emptyList()
         }
+        if (episodes.isEmpty()) {
+            // The UI can only report "nothing came up", so say what the provider actually returned.
+            Logger.log(
+                "CloudStream ${api.name}: ${response.javaClass.simpleName} had no episodes for $animeLink"
+            )
+        }
+        return episodes
     }
 
     private fun selectEpisodes(response: AnimeLoadResponse): List<CloudEpisode> {

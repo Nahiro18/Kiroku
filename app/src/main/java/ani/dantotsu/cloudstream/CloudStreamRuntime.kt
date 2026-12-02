@@ -6,6 +6,7 @@ import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.plugins.BasePlugin
+import com.lagradost.cloudstream3.plugins.Plugin
 import ani.dantotsu.util.Logger
 import dalvik.system.DexClassLoader
 import dalvik.system.InMemoryDexClassLoader
@@ -147,7 +148,16 @@ object CloudStreamRuntime {
         val instance = created as? BasePlugin
             ?: throw IllegalStateException("$className does not extend BasePlugin")
         instance.filename = file.absolutePath
-        instance.load()
+        // CloudStream loads a `Plugin` through `load(context)` and only falls back to the
+        // no-argument `load()` for older plugins that extend `BasePlugin` directly. Extensions
+        // written for current CloudStream register their providers in `load(context)`, so calling
+        // `load()` for every plugin silently left those plugins without any provider.
+        val plugin = instance as? Plugin
+        if (plugin != null) {
+            plugin.load(context)
+        } else {
+            instance.load()
+        }
         val added = (APIHolder.allProviders.toSet() - before).toMutableSet()
 
         if (added.isEmpty()) {
