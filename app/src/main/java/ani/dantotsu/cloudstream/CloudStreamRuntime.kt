@@ -138,7 +138,13 @@ object CloudStreamRuntime {
         val resolved = pluginClass ?: throw IllegalStateException(
             lastError?.message ?: "$className could not be loaded from ${file.name}"
         )
-        val instance = resolved.getDeclaredConstructor().newInstance() as? BasePlugin
+        val created = runCatching {
+            resolved.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+        }.getOrElse {
+            // A plugin compiled as a Kotlin `object` has no public constructor; use its instance.
+            resolved.getField("INSTANCE").get(null)
+        }
+        val instance = created as? BasePlugin
             ?: throw IllegalStateException("$className does not extend BasePlugin")
         instance.filename = file.absolutePath
         instance.load()

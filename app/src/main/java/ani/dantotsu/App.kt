@@ -138,7 +138,9 @@ class App : Application() {
             // process on first use. The runtime is optional: without it the built-in sources keep
             // working. Sources appear once the runtime reports them, hence the refresh callback.
             ExtensionRuntime.onExtensionsChanged = { AnimeSources.refresh() }
-            if (ExtensionRuntime.isEnabled) ExtensionRuntime.connect()
+            // The engine switch only picks the install path, so the runtime is always connected:
+            // installed sources must show up in the catalogs whatever the switch says.
+            ExtensionRuntime.connect()
         }
         applicationScope.launch {
             // Kotatsu parsers live in their own folder and are scanned by the runtime, so the
