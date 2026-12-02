@@ -25,7 +25,7 @@ class CloudStreamApp {
         private val gson by lazy { Gson() }
 
         private fun prefs(): SharedPreferences? =
-            context?.getSharedPreferences("cloudstream_extension_settings", Context.MODE_PRIVATE)
+            context?.getSharedPreferences("rebuild_preference", Context.MODE_PRIVATE)
 
         @JvmStatic
         fun <T> getKey(key: String, defaultValue: T): T {
@@ -39,6 +39,15 @@ class CloudStreamApp {
             @Suppress("UNCHECKED_CAST")
             return decode(stored, null as T?) as T?
         }
+
+        @JvmStatic
+        fun <T : Any> getKeyClass(key: String, valueType: Class<T>): T? {
+            val stored = prefs()?.getString(key, null) ?: return null
+            return runCatching { gson.fromJson(stored, valueType) }.getOrNull()
+        }
+
+        @JvmStatic
+        fun <T : Any> setKeyClass(key: String, value: T) = setKey(key, value)
 
         @JvmStatic
         fun <T> setKey(key: String, value: T) {
@@ -123,18 +132,18 @@ object CommonActivity {
     val screenHeight: Int
         get() = minOf(displayMetrics.widthPixels, displayMetrics.heightPixels)
 
-    fun showToast(message: String?) {
+    fun showToast(message: String?, duration: Int? = null) {
         val text = message ?: return
         val context = CloudStreamApp.context ?: activity ?: return
         Handler(Looper.getMainLooper()).post {
-            Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, text, duration ?: Toast.LENGTH_SHORT).show()
         }
     }
 
-    fun showToast(resourceId: Int) {
+    fun showToast(message: Int, duration: Int? = null) {
         val context = CloudStreamApp.context ?: activity ?: return
         Handler(Looper.getMainLooper()).post {
-            Toast.makeText(context, resourceId, Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, message, duration ?: Toast.LENGTH_SHORT).show()
         }
     }
 }
