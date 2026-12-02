@@ -1,14 +1,14 @@
 # Kiroku
 
 <p align="center">
-  <a href="https://github.com/rho0908A/Kiroku/releases/latest">
-    <img src="https://img.shields.io/github/v/release/rho0908A/Kiroku?style=for-the-badge&logo=github&color=00bfff&label=Current%20Release" alt="Current Release">
+  <a href="https://github.com/saizenasato/Kiroku/releases/latest">
+    <img src="https://img.shields.io/github/v/release/saizenasato/Kiroku?style=for-the-badge&logo=github&color=00bfff&label=Current%20Release" alt="Current Release">
   </a>
-  <a href="https://github.com/rho0908A/Kiroku/releases">
-    <img src="https://img.shields.io/github/downloads/rho0908A/Kiroku/total?style=for-the-badge&logo=github&color=2ea44f&label=Total%20Downloads" alt="Total Downloads">
+  <a href="https://github.com/saizenasato/Kiroku/releases">
+    <img src="https://img.shields.io/github/downloads/saizenasato/Kiroku/total?style=for-the-badge&logo=github&color=2ea44f&label=Total%20Downloads" alt="Total Downloads">
   </a>
-  <a href="https://github.com/rho0908A/Kiroku/stargazers">
-    <img src="https://img.shields.io/github/stars/rho0908A/Kiroku?style=for-the-badge&logo=github&color=yellow&label=Stars" alt="Stars">
+  <a href="https://github.com/saizenasato/Kiroku/stargazers">
+    <img src="https://img.shields.io/github/stars/saizenasato/Kiroku?style=for-the-badge&logo=github&color=yellow&label=Stars" alt="Stars">
   </a>
   <a href="https://discord.gg/H8TFFnQnGg">
     <img src="https://img.shields.io/badge/Discord-Join%20Us-7289da?style=for-the-badge&logo=discord&logoColor=white" alt="Discord">
@@ -72,7 +72,7 @@ We've extensively upgraded the app far beyond a simple visual reskin. Here is wh
 
 ## 📥 Installation
 
-1. Download the latest APK from the [Releases](https://github.com/rho0908A/Kiroku/releases) page.
+1. Download the latest APK from the [Releases](https://github.com/saizenasato/Kiroku/releases) page.
 2. Enable "Install from unknown sources" if prompted by your device.
 3. Install and enjoy!
 
@@ -80,7 +80,7 @@ We've extensively upgraded the app far beyond a simple visual reskin. Here is wh
 
 ```bash
 # Clone the repository
-git clone https://github.com/rho0908A/Kiroku.git
+git clone https://github.com/saizenasato/Kiroku.git
 cd Kiroku
 
 # Build debug APK
@@ -96,7 +96,7 @@ Kiroku runs Aniyomi extensions on the **same runtime as AnymeX**: the unmodified
 [AnymeXExtensionRuntimeBridge](https://github.com/RyanYuuki/AnymeXExtensionRuntimeBridge) host
 (`anymex_runtime_host.apk`). Kiroku loads that APK in-process through the Kotlin SDK in
 [`runtime/`](runtime/README.generated.md) (generated from
-[universal-anymex-kotlin](https://github.com/rho0908A/universal-anymex-kotlin)), which is the native
+[universal-anymex-kotlin](https://github.com/saizenasato/universal-anymex-kotlin)), which is the native
 counterpart of AnymeX's Flutter plugin. Extension code, extractors and their network stack stay
 inside that runtime — Kiroku only translates models.
 

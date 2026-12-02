@@ -1,8 +1,8 @@
 {
-  "commit": "60515fe18542",
+  "commit": "48782204bfad",
   "files": {
-    "README.generated.md": "4a2456dc68a3a5aa578109972458a4a1d8247847399b715fa6b765ac26684aab",
-    "build.gradle": "8819340270fe4bc4ac9dd4ceac5a34fe20b1c88ef01d3bd9fd5738b91aba92b1",
+    "README.generated.md": "33647c47e3cff26522132e895fa43b5d4f2794adf3ce8de960642eeb1bf52087",
+    "build.gradle": "6ef28f2d48db4ed54bd5b1d541791c00a61106fcdde07019c76b22e057b8bb37",
     "consumer-rules.pro": "abae85ce885e2f8fbe392b9784db8b9d856e564e5355e417a929f9d059152f6e",
     "src/main/AndroidManifest.xml": "b4be1d0cb6479e29befb86d5c88a7626f5cb3511492bfbfa0c707d7f214f0dfb",
     "src/main/kotlin/com/universalruntime/adapter/UpstreamArtifact.kt": "ce46e4a7c0201f434977824ea944019540fba761489218edeaff924e37701549",
@@ -23,6 +23,6 @@
     "src/main/kotlin/com/universalruntime/sdk/UniversalExtensionRuntime.kt": "2b4af8fcd68e2a7cdee9aa33c135f27ecdab6fc701916a9f47e2b3f5a77ee022",
     "src/main/kotlin/com/universalruntime/sdk/internal/RuntimeEngine.kt": "88159157adbbb45669b636eb23a4432959638eeabacdb2dda0cef9ff7a9b7fa6"
   },
-  "repository": "https://github.com/rho0908A/universal-anymex-kotlin",
+  "repository": "https://github.com/saizenasato/universal-anymex-kotlin",
   "schemaVersion": 1
 }

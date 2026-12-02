@@ -9,7 +9,7 @@ rootProject.name = "Dantotsu"
 include(":app")
 
 // Kotlin SDK for the AnymeX extension runtime (generated from
-// https://github.com/rho0908A/universal-anymex-kotlin by tools/sync_kiroku.py, see
+// https://github.com/saizenasato/universal-anymex-kotlin by tools/sync_kiroku.py, see
 // runtime/README.generated.md). Extension code runs inside the unmodified upstream runtime that
 // this module loads in-process; there is no second runtime and no separate runtime APK.
 include(":runtime-sdk")
