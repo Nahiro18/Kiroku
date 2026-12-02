@@ -50,7 +50,12 @@ object AnimeSources : WatchSources() {
             if (takenNames.add(source.name)) source
             else Lazier(source.factory, "${source.name} (Runtime)")
         }
-        return cloudStream + runtime + Lazier({ OfflineAnimeParser() }, "Downloaded")
+        // The pinned source has to come first: the watch screen uses the first entry as the
+        // default source for a show (and as index 0 in the picker), so the pin in the Sources
+        // screen only means "use this one by default" if the order is applied here, also after
+        // every rebuild. It mirrors MangaSources.
+        return sortPinnedAnimeSources(cloudStream + runtime, pinnedAnimeSources) +
+            Lazier({ OfflineAnimeParser() }, "Downloaded")
     }
 
     fun performReorderAnimeSources() {

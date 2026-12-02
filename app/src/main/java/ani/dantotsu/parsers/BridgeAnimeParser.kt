@@ -72,6 +72,10 @@ class BridgeAnimeParser(private val source: ExtensionInfo) : AnimeParser() {
         throw e
     } catch (t: Throwable) {
         Logger.log("Runtime '$name' $operation failed: ${t.message}")
+        // The watch screen can only say "nothing came up"; without this the reason the runtime
+        // gave (a missing capability, a broken extension, a network error) was only in the log
+        // while the screen still showed a message left over from another source.
+        setUserText("$name: ${t.message ?: t.javaClass.simpleName}")
         fallback
     }
 

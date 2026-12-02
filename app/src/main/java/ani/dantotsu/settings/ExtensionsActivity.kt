@@ -280,6 +280,8 @@ class ExtensionsActivity : AppCompatActivity() {
                         installed = true,
                         iconUrl = source.iconUrl,
                         updateAvailable = source.hasUpdate,
+                        pinned = AnimeSources.pinnedAnimeSources.contains(source.name),
+                        onTogglePin = { toggleAnimePin(source.name) },
                         onRemove = { removeAnime(source) },
                     )
                 )
@@ -294,6 +296,8 @@ class ExtensionsActivity : AppCompatActivity() {
                     engine = ExtensionEngine.CLOUDSTREAM,
                     installed = true,
                     iconUrl = plugin.iconUrl,
+                    pinned = AnimeSources.pinnedAnimeSources.contains(plugin.displayName),
+                    onTogglePin = { toggleAnimePin(plugin.displayName) },
                     onRemove = {
                         lifecycleScope.launch {
                             CloudStreamExtensionManager.uninstall(plugin.internalName)
@@ -709,6 +713,22 @@ class ExtensionsActivity : AppCompatActivity() {
             }
             rebuild()
         }
+    }
+
+    /**
+     * Pins an anime source (Aniyomi extension or CloudStream plugin) as the default one.
+     *
+     * The Source screen tells the user that the pin sets the default streaming provider, and the
+     * watch screen uses the first source for a show, so the pin has to reorder the anime source
+     * list the same way [toggleMangaPin] reorders the manga one.
+     */
+    private fun toggleAnimePin(name: String) {
+        val pinned = AnimeSources.pinnedAnimeSources
+        val updated = if (pinned.contains(name)) pinned - name else pinned + name
+        PrefManager.setVal(PrefName.AnimeSourcesOrder, updated)
+        AnimeSources.pinnedAnimeSources = updated
+        AnimeSources.refresh()
+        rebuild()
     }
 
     private fun toggleMangaPin(name: String) {

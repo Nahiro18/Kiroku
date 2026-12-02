@@ -69,11 +69,17 @@ class CloudStreamSourceAdapter(
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
-            failure = t
-            Logger.log(
-                "CloudStream ${api.name}: $label failed: ${t.javaClass.simpleName}: ${t.message}"
-            )
-            Logger.log(t)
+            // CloudStream's base class throws NotImplementedError for the entry points a provider
+            // does not implement. That is normal, one of the other entry points is used instead,
+            // and reporting it printed "An operation is not implemented." next to a source that
+            // had simply found nothing for the requested title.
+            if (!t.isUnimplementedEntryPoint()) {
+                failure = t
+                Logger.log(
+                    "CloudStream ${api.name}: $label failed: ${t.javaClass.simpleName}: ${t.message}"
+                )
+                Logger.log(t)
+            }
             emptyList()
         }
 
@@ -85,9 +91,13 @@ class CloudStreamSourceAdapter(
         if (results.isEmpty()) results = attempt("quick search") { api.quickSearch(query) }
 
         val error = failure
-        if (results.isEmpty() && error != null) {
-            // The watch screen can only say "nothing came up", so put the reason next to the source.
-            setUserText("$name: ${error.message ?: error.javaClass.simpleName}")
+        if (results.isEmpty()) {
+            if (error != null) {
+                // The watch screen can only say "nothing came up", so put the reason next to it.
+                setUserText("$name: ${error.message ?: error.javaClass.simpleName}")
+            } else {
+                Logger.log("CloudStream ${api.name}: no results for '$query'")
+            }
         }
         return results
     }
@@ -106,7 +116,9 @@ class CloudStreamSourceAdapter(
                 "CloudStream ${api.name}: load failed: ${t.javaClass.simpleName}: ${t.message}"
             )
             Logger.log(t)
-            setUserText("$name: ${t.message ?: t.javaClass.simpleName}")
+            if (!t.isUnimplementedEntryPoint()) {
+                setUserText("$name: ${t.message ?: t.javaClass.simpleName}")
+            }
             null
         } ?: return emptyList()
 
@@ -138,6 +150,12 @@ class CloudStreamSourceAdapter(
             Logger.log(
                 "CloudStream ${api.name}: ${response.javaClass.simpleName} had no episodes for $animeLink"
             )
+            if (response is AnimeLoadResponse) {
+                Logger.log(
+                    "CloudStream ${api.name}: episode lists " +
+                        response.episodes.mapValues { it.value.size }
+                )
+            }
             setUserText("$name: no episodes for ${response.name}")
         }
         return episodes
@@ -258,6 +276,10 @@ class CloudStreamSourceAdapter(
             video = video,
         )
     }
+
+    /** True for the exceptions CloudStream's base class throws for a provider's unused entry point. */
+    private fun Throwable.isUnimplementedEntryPoint(): Boolean =
+        this is NotImplementedError || this is AbstractMethodError
 
     companion object {
         private const val DEFAULT_LINK_TIMEOUT_MS = 120_000L
