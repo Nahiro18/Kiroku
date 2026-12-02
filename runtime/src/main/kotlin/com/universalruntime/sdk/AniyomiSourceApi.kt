@@ -76,11 +76,17 @@ open class AniyomiSourceApi internal constructor(
             5,
             { scope -> arrayOf(context, source.sourceId, isAnime, media.toUpstreamMap(), scope.parameters) },
         ) { it }
-        return UpstreamConvert.mediaDetails(payload)
+        val details = UpstreamConvert.mediaDetails(payload)
             ?: throw RuntimeFailure.UpstreamCallFailed(
                 "aniyomiGetDetail",
                 "the upstream source returned no detail for ${media.url}",
             )
+        if (details.episodes.isEmpty()) {
+            // A source that resolves the show but returns no episodes leaves the host app with an
+            // empty list and nothing to explain it, so name the source and the item in the log.
+            engine.log("aniyomiGetDetail returned no episodes for '${source.name}' (${media.url})")
+        }
+        return details
     }
 
     /** Episode list for anime sources / chapter list for manga sources. */
