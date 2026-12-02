@@ -74,12 +74,13 @@ object KotatsuRuntime {
         }
     }
 
-    /** Connects the runtime (if needed) and re-reads the parsers installed on disk. */
+    /**
+     * Connects the runtime (if needed) and re-reads the parsers installed on disk.
+     *
+     * The parsers are listed even while the Kotatsu engine is switched off, so the Sources
+     * screen never reports installed parsers as missing; only [parsers] is engine-gated.
+     */
     suspend fun refresh(): List<ExtensionInfo> {
-        if (!isEnabled) {
-            _sources.value = emptyList()
-            return emptyList()
-        }
         _busy.value = true
         return try {
             withContext(Dispatchers.IO) { extensionsDir.mkdirs() }
