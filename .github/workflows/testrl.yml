@@ -60,7 +60,18 @@ jobs:
           else
             echo "No keystore secret found, building debug-signed release APKs"
           fi
-          ./gradlew assembleGoogleRelease --no-daemon
+          for attempt in 1 2 3; do
+            echo "Build attempt $attempt/3"
+            if ./gradlew assembleGoogleRelease --no-daemon; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Build failed after 3 attempts"
+              exit 1
+            fi
+            echo "Build attempt $attempt failed; waiting 120s before retry"
+            sleep 120
+          done
           ls -lh app/build/outputs/apk/google/release/
 
       - name: Upload built APKs
