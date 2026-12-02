@@ -132,6 +132,13 @@ class App : Application() {
             CloudStreamRuntime.onProvidersChanged = { AnimeSources.refresh() }
             CloudStreamRuntime.reload()
             CloudStreamRepositoryManager.refresh()
+            // A plugin that fell behind the site's markup returns no results at all, so keep the
+            // installed ones on the version their repository advertises, like CloudStream does.
+            runCatching {
+                CloudStreamExtensionManager.updateInstalled(
+                    CloudStreamRepositoryManager.available.value
+                )
+            }.onFailure { Logger.log("CloudStream: plugin update failed: ${it.message}") }
         }
         applicationScope.launch {
             // Aniyomi extensions are executed by the AnymeX runtime, which is loaded into this

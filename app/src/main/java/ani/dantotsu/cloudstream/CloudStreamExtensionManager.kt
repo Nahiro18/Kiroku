@@ -215,6 +215,38 @@ object CloudStreamExtensionManager {
         }
     }
 
+    /**
+     * Installs newer builds of the plugins that are already installed.
+     *
+     * CloudStream itself keeps its extensions on the version the repository advertises, and for
+     * good reason: a plugin that fell behind the site's markup keeps loading without an error and
+     * simply returns no search results or no episodes, which looks like a broken app. Without this
+     * an installed plugin stays on the version it was installed with forever.
+     */
+    suspend fun updateInstalled(available: List<CloudStreamPlugin>): Int =
+        withContext(Dispatchers.IO) {
+            val installed = _installed.value
+            if (installed.isEmpty() || available.isEmpty()) return@withContext 0
+            val newest = available
+                .filter { it.url.isNotBlank() }
+                .groupBy { it.internalName.lowercase() }
+                .mapNotNull { (_, plugins) -> plugins.maxByOrNull { it.version } }
+            var updated = 0
+            for (current in installed) {
+                val candidate = newest.firstOrNull {
+                    it.internalName.equals(current.internalName, true)
+                } ?: continue
+                if (!hasUpdate(current, candidate)) continue
+                if (install(candidate).isSuccess) {
+                    updated++
+                    Logger.log(
+                        "CloudStream: updated ${current.displayName} to v${candidate.version}"
+                    )
+                }
+            }
+            updated
+        }
+
     /** Re-scans the plugin folder and reloads the runtime. */
     suspend fun refresh() = withContext(Dispatchers.IO) {
         mutex.withLock {

@@ -59,20 +59,37 @@ class CloudStreamSourceAdapter(
     val iconUrl: String? = extension.iconUrl?.takeIf { it.isNotBlank() }
 
     override suspend fun search(query: String): List<ShowResponse> {
-        return try {
-            val results = try {
-                api.search(query)
-            } catch (t: NotImplementedError) {
-                // Newer providers only implement the paginated overload.
-                api.search(query, 1)?.items
-            } ?: emptyList()
-            results.mapNotNull { it.toShowResponse() }
+        var failure: Throwable? = null
+
+        suspend fun attempt(
+            label: String,
+            block: suspend () -> List<SearchResponse>?,
+        ): List<ShowResponse> = try {
+            block().orEmpty().mapNotNull { it.toShowResponse() }
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
-            Logger.log("CloudStream ${api.name}: search failed: ${t.message}")
+            failure = t
+            Logger.log(
+                "CloudStream ${api.name}: $label failed: ${t.javaClass.simpleName}: ${t.message}"
+            )
+            Logger.log(t)
             emptyList()
         }
+
+        // Providers implement any of the three entry points, and which one exists depends on the
+        // CloudStream version the plugin was built against; asking only the single-argument one
+        // leaves providers that override the paginated or the quick search without any result.
+        var results = attempt("search") { api.search(query) }
+        if (results.isEmpty()) results = attempt("paged search") { api.search(query, 1)?.items }
+        if (results.isEmpty()) results = attempt("quick search") { api.quickSearch(query) }
+
+        val error = failure
+        if (results.isEmpty() && error != null) {
+            // The watch screen can only say "nothing came up", so put the reason next to the source.
+            setUserText("$name: ${error.message ?: error.javaClass.simpleName}")
+        }
+        return results
     }
 
     override suspend fun loadEpisodes(
@@ -85,7 +102,11 @@ class CloudStreamSourceAdapter(
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
-            Logger.log("CloudStream ${api.name}: load failed: ${t.message}")
+            Logger.log(
+                "CloudStream ${api.name}: load failed: ${t.javaClass.simpleName}: ${t.message}"
+            )
+            Logger.log(t)
+            setUserText("$name: ${t.message ?: t.javaClass.simpleName}")
             null
         } ?: return emptyList()
 
@@ -117,6 +138,7 @@ class CloudStreamSourceAdapter(
             Logger.log(
                 "CloudStream ${api.name}: ${response.javaClass.simpleName} had no episodes for $animeLink"
             )
+            setUserText("$name: no episodes for ${response.name}")
         }
         return episodes
     }
