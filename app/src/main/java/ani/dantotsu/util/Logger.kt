@@ -22,6 +22,7 @@ import kotlin.system.exitProcess
 
 object Logger {
     var file: File? = null
+    private var appContext: Context? = null
     private var logDir: File? = null
     private var fileDate = ""
     private val loggerExecutor = Executors.newSingleThreadExecutor()
@@ -63,17 +64,56 @@ object Logger {
         }
     }
 
-    fun init(context: Context) {
-        try {
-            if (!PrefManager.getVal<Boolean>(PrefName.LogToFile) || file != null) return
-            openDayFile(context)
-            file?.appendText("log started\n")
-            file?.appendText(getDeviceAndAppInfo(context))
+    /** Where today's log is written, shown in Settings so the file can be found. */
+    fun logPath(): String? {
+        val dir = logDir ?: appContext?.getExternalFilesDir(null) ?: return null
+        return File(dir, "log-${today()}.txt").absolutePath
+    }
 
-        } catch (e: Exception) {
-            Injekt.get<CrashlyticsInterface>().logException(e)
+    private fun enabled(): Boolean = try {
+        PrefManager.getVal<Boolean>(PrefName.LogToFile)
+    } catch (_: Exception) {
+        false
+    }
+
+    /**
+     * The file to append to, or null when logging to a file is off.
+     *
+     * The file used to be opened only from [init] at startup: on the next start it was never
+     * reopened, and turning the setting on restarted the app before the preference had been
+     * written, so the toggle often produced no file at all. Opening it on the first line instead
+     * makes the setting take effect immediately, without a restart.
+     */
+    @Synchronized
+    private fun currentFile(): File? {
+        if (!enabled()) {
+            // Turning the setting off stops writing to the file straight away.
             file = null
+            return null
         }
+        rolloverIfNeeded()
+        if (file == null) {
+            val context = appContext ?: return null
+            openDayFile(context)
+        }
+        return file
+    }
+
+    private fun write(text: String) {
+        loggerExecutor.execute {
+            try {
+                val target = currentFile() ?: return@execute
+                target.appendText(text)
+            } catch (t: Throwable) {
+                Log.e("Kiroku", "Writing the log file failed: ${t.message}")
+            }
+        }
+    }
+
+    fun init(context: Context) {
+        appContext = context.applicationContext ?: context
+        if (!enabled() || file != null) return
+        write("log started\n" + getDeviceAndAppInfo(context))
     }
 
     private val secretQuery = Regex(
@@ -120,13 +160,19 @@ object Logger {
         else "$simple.${trace.methodName}:${trace.lineNumber}"
     }
 
+    private fun Level.logcatPriority(): Int = when (this) {
+        Level.DEBUG -> Log.DEBUG
+        Level.INFO -> Log.INFO
+        Level.WARN -> Log.WARN
+        Level.ERROR -> Log.ERROR
+    }
+
     fun log(message: String, level: Level = Level.INFO) {
         val where = location()
-        rolloverIfNeeded()
-        loggerExecutor.execute {
-            if (file == null) Log.d("Kiroku", "[${level.name}] $where | $message")
-            else file?.appendText(sanitize("[${Date()}] [${level.name}] $where | $message\n"))
-        }
+        val line = "[${level.name}] $where | $message"
+        // Logcat always gets the line: logging only to the file hid everything from logcat.
+        Log.println(level.logcatPriority(), "Kiroku", line)
+        write(sanitize("${Date()} | $line\n"))
     }
 
     fun breadcrumb(action: String) {
@@ -135,10 +181,8 @@ object Logger {
 
     fun log(level: Int, message: String, tag: String = "Kiroku") {
         val where = location()
-        loggerExecutor.execute {
-            if (file == null) Log.println(level, tag, message)
-            else file?.appendText(sanitize("[${Date()}] [${levelName(level)}] $where | $message\n"))
-        }
+        Log.println(level, tag, message)
+        write(sanitize("${Date()} | [${levelName(level)}] $where | $message\n"))
     }
 
     private fun levelName(level: Int): String = when (level) {
@@ -149,34 +193,36 @@ object Logger {
         Log.ERROR -> "ERROR"
         else -> "INFO"
     }
-    fun log(e: Exception) {
-        val where = location()
-        loggerExecutor.execute {
-            if (file == null) e.printStackTrace() else {
-                file?.appendText(sanitize("[${Date()}] [ERROR] $where | ${e.message} | ${settingsSnapshot()}\n${e.stackTraceToString()}\n"))
-            }
-        }
-    }
+    fun log(e: Exception) = log(e as Throwable)
 
     fun log(e: Throwable) {
         val where = location()
-        loggerExecutor.execute {
-            if (file == null) e.printStackTrace() else {
-                file?.appendText(sanitize("[${Date()}] [ERROR] $where | ${e.message} | ${settingsSnapshot()}\n${e.stackTraceToString()}\n"))
-            }
-        }
+        e.printStackTrace()
+        write(
+            sanitize(
+                "${Date()} | [ERROR] $where | ${e.message} | ${settingsSnapshot()}\n" +
+                    "${e.stackTraceToString()}\n"
+            )
+        )
     }
 
     fun uncaughtException(t: Thread, e: Throwable) {
-        loggerExecutor.execute {
-            if (file == null) e.printStackTrace() else {
-                file?.appendText(sanitize("[${Date()}] [ERROR] thread=${t.name} | ${e.message} | ${settingsSnapshot()}\n${e.stackTraceToString()}\n"))
-            }
-        }
+        e.printStackTrace()
+        write(
+            sanitize(
+                "${Date()} | [ERROR] thread=${t.name} | ${e.message} | ${settingsSnapshot()}\n" +
+                    "${e.stackTraceToString()}\n"
+            )
+        )
     }
 
     fun shareLog(context: Context) {
-        if (file == null) {
+        if (!enabled()) {
+            snackString("Enable Log to File first")
+            return
+        }
+        val target = currentFile()
+        if (target == null || !target.exists()) {
             snackString("No log file found")
             return
         }
@@ -187,7 +233,7 @@ object Logger {
             FileProvider.getUriForFile(
                 context,
                 "${BuildConfig.APPLICATION_ID}.provider",
-                file!!
+                target
             )
         )
         shareIntent.putExtra(Intent.EXTRA_SUBJECT, "Log file")

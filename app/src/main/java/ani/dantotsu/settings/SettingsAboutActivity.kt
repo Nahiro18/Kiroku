@@ -2,6 +2,7 @@ package ani.dantotsu.settings
 
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -18,9 +19,9 @@ import ani.dantotsu.initActivity
 import ani.dantotsu.navBarHeight
 import ani.dantotsu.others.AppUpdater
 import ani.dantotsu.others.CustomBottomDialog
-import ani.dantotsu.restartApp
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
+import ani.dantotsu.snackString
 import ani.dantotsu.statusBarHeight
 import ani.dantotsu.themes.ThemeManager
 import ani.dantotsu.util.Logger
@@ -100,8 +101,15 @@ class SettingsAboutActivity : AppCompatActivity() {
                         isChecked = PrefManager.getVal(PrefName.LogToFile),
                         switch = { isChecked, _ ->
                             PrefManager.setVal(PrefName.LogToFile, isChecked)
-                            Logger.clearLog()
-                            restartApp()
+                            // The file is opened on the next log line, so the switch takes
+                            // effect at once. Restarting the app here killed it before the
+                            // preference had been written, which left the switch looking broken.
+                            if (isChecked) {
+                                Logger.log(Log.WARN, "App: Logging started")
+                                snackString("Logging to ${Logger.logPath() ?: "file"}")
+                            } else {
+                                snackString("Logging stopped")
+                            }
                         },
                         attachToSwitch = {
                             it.settingsExtraIcon.visibility = View.VISIBLE
