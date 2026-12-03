@@ -842,6 +842,11 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
 </string>
     <string name="log_to_file">Log to File</string>
     <string name="logging_warning">Logging to a file will slow down the app. Only enable if you are experiencing issues.</string>
+    <string name="log_folder">Log folder</string>
+    <string name="log_folder_desc">Where the log file is written. Tap to choose a folder.</string>
+    <string name="log_folder_reset">Use app folder</string>
+    <string name="log_folder_reset_desc">Stop writing the log to the chosen folder.</string>
+    <string name="log_folder_reset_done">Log folder reset</string>
     <string name="radius">Radius</string>
     <string name="sampling">Sampling</string>
     <string name="blur_banners">Blur Banners</string>

@@ -2,9 +2,11 @@ package ani.dantotsu.util
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.core.content.FileProvider
+import androidx.documentfile.provider.DocumentFile
 import ani.dantotsu.App
 import ani.dantotsu.BuildConfig
 import ani.dantotsu.connections.crashlytics.CrashlyticsInterface
@@ -25,6 +27,8 @@ object Logger {
     private var appContext: Context? = null
     private var logDir: File? = null
     private var fileDate = ""
+    private var document: DocumentFile? = null
+    private var documentDate = ""
     private val loggerExecutor = Executors.newSingleThreadExecutor()
 
     enum class Level { DEBUG, INFO, WARN, ERROR }
@@ -64,10 +68,100 @@ object Logger {
         }
     }
 
+    /** The folder the user picked in Settings, or null when the app's own folder is used. */
+    fun logFolderUri(): Uri? = try {
+        PrefManager.getVal<String>(PrefName.LogFolder)
+            .takeIf { it.isNotBlank() }
+            ?.let(Uri::parse)
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * Writes the log to the folder the user picked, or back to the app's folder for null.
+     *
+     * Android only keeps a picked folder usable after a restart when its permission is kept,
+     * so it is persisted here; without that the folder cannot be written to on the next start.
+     */
+    fun setLogFolder(context: Context, uri: Uri?) {
+        try {
+            if (uri == null) {
+                PrefManager.setVal(PrefName.LogFolder, "")
+            } else {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                }.onFailure {
+                    Log.e("Kiroku", "Could not keep access to the log folder: ${it.message}")
+                }
+                PrefManager.setVal(PrefName.LogFolder, uri.toString())
+            }
+        } catch (t: Throwable) {
+            Log.e("Kiroku", "Could not save the log folder: ${t.message}")
+            return
+        }
+        synchronized(this) {
+            document = null
+            documentDate = ""
+            file = null
+        }
+    }
+
     /** Where today's log is written, shown in Settings so the file can be found. */
     fun logPath(): String? {
+        if (logFolderUri() != null) return "log-${today()}.txt in the chosen folder"
         val dir = logDir ?: appContext?.getExternalFilesDir(null) ?: return null
         return File(dir, "log-${today()}.txt").absolutePath
+    }
+
+    /** The picked folder, or null when none is picked or it can no longer be opened. */
+    private fun pickedFolder(context: Context): DocumentFile? {
+        val tree = logFolderUri() ?: return null
+        val root = runCatching { DocumentFile.fromTreeUri(context, tree) }.getOrNull()
+        if (root == null || !root.isDirectory) {
+            Log.e("Kiroku", "The chosen log folder cannot be opened: $tree")
+            return null
+        }
+        return root
+    }
+
+    /** Today's log file inside the picked folder, creating it and dropping week-old logs. */
+    @Synchronized
+    private fun currentDocument(context: Context): DocumentFile? {
+        val root = pickedFolder(context) ?: return null
+        val day = today()
+        if (documentDate != day) {
+            document = null
+            documentDate = day
+        }
+        document?.takeIf { it.exists() }?.let { return it }
+        root.listFiles().forEach {
+            val name = it.name ?: return@forEach
+            if (!it.isFile || !name.startsWith("log-") || !name.endsWith(".txt")) return@forEach
+            val age = (System.currentTimeMillis() - it.lastModified()) / 86400000
+            if (age > 7) it.delete()
+        }
+        val name = "log-$day.txt"
+        val target = root.findFile(name) ?: root.createFile("text/plain", name)
+        document = target
+        return target
+    }
+
+    /** Appends a line to the picked folder's log, or to the app's own log file. */
+    private fun appendToLog(text: String) {
+        if (!enabled()) return
+        val context = appContext
+        if (context != null && logFolderUri() != null) {
+            val target = currentDocument(context) ?: return
+            val stream = context.contentResolver.openOutputStream(target.uri, "wa")
+                ?: throw IllegalStateException("cannot open ${target.uri}")
+            stream.use { it.write(text.toByteArray()) }
+            return
+        }
+        currentFile()?.appendText(text)
     }
 
     private fun enabled(): Boolean = try {
@@ -102,8 +196,7 @@ object Logger {
     private fun write(text: String) {
         loggerExecutor.execute {
             try {
-                val target = currentFile() ?: return@execute
-                target.appendText(text)
+                appendToLog(text)
             } catch (t: Throwable) {
                 Log.e("Kiroku", "Writing the log file failed: ${t.message}")
             }
@@ -115,9 +208,7 @@ object Logger {
         if (!enabled() || file != null) return
         loggerExecutor.execute {
             try {
-                val target = currentFile() ?: return@execute
-                target.appendText("log started\n")
-                target.appendText(getDeviceAndAppInfo(context))
+                appendToLog("log started\n" + getDeviceAndAppInfo(context))
             } catch (t: Throwable) {
                 // Never let a failing device-info call crash the app at startup.
                 Injekt.get<CrashlyticsInterface>()
@@ -232,21 +323,24 @@ object Logger {
             snackString("Enable Log to File first")
             return
         }
-        val target = currentFile()
-        if (target == null || !target.exists()) {
+        val uri = if (logFolderUri() != null) {
+            currentDocument(context)?.uri
+        } else {
+            currentFile()?.takeIf { it.exists() }?.let {
+                FileProvider.getUriForFile(
+                    context,
+                    "${BuildConfig.APPLICATION_ID}.provider",
+                    it
+                )
+            }
+        }
+        if (uri == null) {
             snackString("No log file found")
             return
         }
         val shareIntent = Intent(Intent.ACTION_SEND)
         shareIntent.type = "text/plain"
-        shareIntent.putExtra(
-            Intent.EXTRA_STREAM,
-            FileProvider.getUriForFile(
-                context,
-                "${BuildConfig.APPLICATION_ID}.provider",
-                target
-            )
-        )
+        shareIntent.putExtra(Intent.EXTRA_STREAM, uri)
         shareIntent.putExtra(Intent.EXTRA_SUBJECT, "Log file")
         shareIntent.putExtra(Intent.EXTRA_TEXT, "Log file")
         shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -258,6 +352,16 @@ object Logger {
             ?.forEach { it.delete() }
         file?.delete()
         file = null
+        appContext?.let { context ->
+            pickedFolder(context)?.listFiles()?.forEach { doc ->
+                val name = doc.name ?: return@forEach
+                if (doc.isFile && name.startsWith("log-") && name.endsWith(".txt")) {
+                    doc.delete()
+                }
+            }
+        }
+        document = null
+        documentDate = ""
     }
 
     fun getDeviceAndAppInfo(context: Context): String {

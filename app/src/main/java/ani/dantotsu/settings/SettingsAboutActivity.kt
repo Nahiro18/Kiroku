@@ -6,6 +6,7 @@ import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.lifecycleScope
@@ -31,6 +32,14 @@ import kotlinx.coroutines.launch
 
 class SettingsAboutActivity : AppCompatActivity() {
     private lateinit var binding: ActivitySettingsAboutBinding
+    private val logFolderPicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            // A null uri means the picker was dismissed, so the current folder stays.
+            if (uri == null) return@registerForActivityResult
+            Logger.setLogFolder(this, uri)
+            snackString("Logging to ${Logger.logPath() ?: "the chosen folder"}")
+            recreate()
+        }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ThemeManager(this).applyTheme()
@@ -118,6 +127,27 @@ class SettingsAboutActivity : AppCompatActivity() {
                                 Logger.shareLog(context)
                             }
 
+                        }
+                    ),
+                    Settings(
+                        type = 1,
+                        name = getString(R.string.log_folder),
+                        desc = getString(R.string.log_folder_desc),
+                        icon = R.drawable.ic_round_sd_card_24,
+                        onClick = {
+                            logFolderPicker.launch(Logger.logFolderUri())
+                        }
+                    ),
+                    Settings(
+                        type = 1,
+                        name = getString(R.string.log_folder_reset),
+                        desc = getString(R.string.log_folder_reset_desc),
+                        icon = R.drawable.ic_round_refresh_24,
+                        isVisible = Logger.logFolderUri() != null,
+                        onClick = {
+                            Logger.setLogFolder(context, null)
+                            snackString(getString(R.string.log_folder_reset_done))
+                            recreate()
                         }
                     ),
                     Settings(

@@ -230,15 +230,21 @@ class CloudStreamSourceAdapter(
 
     private fun SearchResponse.toShowResponse(): ShowResponse? {
         if (name.isBlank() || url.isBlank()) return null
+        // Both values are read before the `apply` below. Inside it the receiver is the SAnime,
+        // so a plain `url` there is the SAnime's own property, still uninitialized, instead of
+        // the search result's: assigning it to itself crashed every CloudStream result with
+        // "lateinit property url has not been initialized" and left the source with no shows.
+        val showName = name
+        val showUrl = url
         val cover = posterUrl.orEmpty()
         return ShowResponse(
-            name = name,
-            link = url,
+            name = showName,
+            link = showUrl,
             coverUrl = FileUrl(cover, posterHeaders ?: emptyMap()),
             // Episodes are only loaded for a show that carries an SAnime.
             sAnime = SAnime.create().apply {
-                this.title = name
-                this.url = url
+                this.title = showName
+                this.url = showUrl
                 this.thumbnail_url = cover.takeIf { it.isNotBlank() }
             },
         )
