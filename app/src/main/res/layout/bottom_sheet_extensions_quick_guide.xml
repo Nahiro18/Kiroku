@@ -101,6 +101,20 @@
             android:textSize="14sp" />
     </LinearLayout>
 
+    <!-- Real runtime owner: the upstream bridge executes the extensions, the Kotlin SDK loads it -->
+    <TextView
+        android:id="@+id/runtimeCredit"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:alpha="0.85"
+        android:fontFamily="@font/poppins"
+        android:linksClickable="true"
+        android:textColor="?attr/colorOnSurfaceVariant"
+        android:textColorLink="?attr/colorPrimary"
+        android:textSize="11sp"
+        tools:text="Runtime powered by RyanYuuki/AnymeXExtensionRuntimeBridge · Kotlin bridge by saizenasato/universal-anymex-kotlin" />
+
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"

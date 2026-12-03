@@ -1262,6 +1262,9 @@ Non quae tempore quo provident laudantium qui illo dolor vel quia dolor et exerc
     <string name="ext_mgr_guide_status_active">Extension Runtime Active</string>
     <string name="ext_mgr_guide_status_active_desc">External engines (Mangayomi, Aniyomi, CloudStream, etc.) are connected via runtime bridge.</string>
     <string name="ext_mgr_guide_status_active_engines">Connected engines: %1$s. Extensions from these engines keep working even when the other engines are switched off.</string>
+    <string name="ext_mgr_guide_credit">Runtime powered by %1$s · Kotlin bridge by %2$s</string>
+    <string name="ext_mgr_guide_credit_bridge">RyanYuuki/AnymeXExtensionRuntimeBridge</string>
+    <string name="ext_mgr_guide_credit_sdk">saizenasato/universal-anymex-kotlin</string>
     <string name="ext_mgr_guide_status_inactive">Extension Runtime Inactive</string>
     <string name="ext_mgr_guide_status_inactive_desc">Enable the extension runtime and at least one engine to load external extensions.</string>
     <string name="ext_mgr_guide_manage">Manage</string>

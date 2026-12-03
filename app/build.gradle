@@ -49,10 +49,10 @@ android {
         applicationId "app.redantotsu.asr"
         minSdk 26
         targetSdk 36
-        versionName "1.3.6"
-        // Must stay above the last published build (100003050): Android refuses to install an
+        versionName "1.3.7"
+        // Must stay above the last published build (100003060): Android refuses to install an
         // update whose versionCode is lower, which silently kept the previous release installed.
-        versionCode 100003060
+        versionCode 100003070
         signingConfig useReleaseSigning ? signingConfigs.release : signingConfigs.debug
 
     }

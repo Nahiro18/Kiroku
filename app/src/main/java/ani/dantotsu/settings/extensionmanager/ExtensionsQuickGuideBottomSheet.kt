@@ -2,6 +2,10 @@ package ani.dantotsu.settings.extensionmanager
 
 import android.content.res.ColorStateList
 import android.os.Bundle
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.method.LinkMovementMethod
+import android.text.style.URLSpan
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -47,6 +51,29 @@ class ExtensionsQuickGuideBottomSheet : BottomSheetDialogFragment() {
             onStartInteractiveGuide?.invoke()
         }
         bindRuntimeStatus()
+        bindCredit()
+    }
+
+    /**
+     * Credits the runtime Kiroku only loads: extension code runs in RyanYuuki's upstream
+     * AnymeXExtensionRuntimeBridge, and the Kotlin SDK on top of it is universal-anymex-kotlin.
+     */
+    private fun bindCredit() {
+        val bridge = getString(R.string.ext_mgr_guide_credit_bridge)
+        val sdk = getString(R.string.ext_mgr_guide_credit_sdk)
+        val credit = SpannableStringBuilder(
+            getString(R.string.ext_mgr_guide_credit, bridge, sdk),
+        )
+        credit.linkify(bridge, ExtensionRuntime.UPSTREAM_REPOSITORY)
+        credit.linkify(sdk, ExtensionRuntime.KOTLIN_SDK_REPOSITORY)
+        binding.runtimeCredit.text = credit
+        binding.runtimeCredit.movementMethod = LinkMovementMethod.getInstance()
+    }
+
+    private fun SpannableStringBuilder.linkify(label: String, url: String) {
+        val start = indexOf(label)
+        if (start < 0) return
+        setSpan(URLSpan(url), start, start + label.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
     private fun bindRuntimeStatus() {

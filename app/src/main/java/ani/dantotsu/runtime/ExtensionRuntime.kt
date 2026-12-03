@@ -60,6 +60,9 @@ object ExtensionRuntime {
     /** Where the runtime and its releases can be inspected/downloaded. */
     const val RUNTIME_RELEASES_URL = "$UPSTREAM_REPOSITORY/releases/latest"
 
+    /** Kotlin SDK that loads the upstream runtime in-process; the native counterpart of AnymeX's plugin. */
+    const val KOTLIN_SDK_REPOSITORY = "https://github.com/saizenasato/universal-anymex-kotlin"
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val connectMutex = Mutex()
 

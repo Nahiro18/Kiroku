@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import ani.dantotsu.initActivity
+import ani.dantotsu.openLinkInBrowser
 import ani.dantotsu.runtime.ExtensionRuntime
 import ani.dantotsu.themes.ThemeManager
 import com.universalruntime.sdk.RuntimeState
@@ -246,11 +247,21 @@ private fun ExtensionRuntimeScreen(onClose: () -> Unit) {
                     Spacer(Modifier.height(12.dp))
                     Text(
                         text = "Extensions are executed by the unmodified AnymeX runtime " +
-                            "(AnymeXExtensionRuntimeBridge). Installed APKs live in the folder " +
-                            "the runtime scans; video URLs and headers come straight from its " +
-                            "extractors. Downloads: ${ExtensionRuntime.RUNTIME_RELEASES_URL}",
+                            "AnymeXExtensionRuntimeBridge by RyanYuuki, loaded through the " +
+                            "universal-anymex-kotlin SDK by saizenasato. Installed APKs live " +
+                            "in the folder the runtime scans; video URLs and headers come " +
+                            "straight from its extractors. Downloads: " +
+                            ExtensionRuntime.RUNTIME_RELEASES_URL,
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(
+                            onClick = { openLinkInBrowser(ExtensionRuntime.UPSTREAM_REPOSITORY) },
+                        ) { Text("Runtime bridge · RyanYuuki") }
+                        TextButton(
+                            onClick = { openLinkInBrowser(ExtensionRuntime.KOTLIN_SDK_REPOSITORY) },
+                        ) { Text("Kotlin SDK · saizenasato") }
+                    }
                     Spacer(Modifier.height(12.dp))
                 }
             }
