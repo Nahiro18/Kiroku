@@ -139,6 +139,13 @@ class CloudStreamSourceAdapter(
                             link = data,
                             title = response.name,
                             description = response.plot,
+                            // See toKirokuEpisodes: the play path needs an SAnime episode
+                            // before it loads the provider's links for this video.
+                            sEpisode = SEpisode.create().apply {
+                                this.url = data
+                                this.name = response.name
+                                this.episode_number = 1f
+                            },
                         )
                     )
                 }
@@ -180,14 +187,24 @@ class CloudStreamSourceAdapter(
             // CloudStream episodes are numeric floats, so "1.0" has to become "1".
             val number = cloudEpisode.episode?.toString()?.cleanEpisodeNumber()
                 ?: (index + 1).toString()
+            val title = cloudEpisode.name?.takeIf { it.isNotBlank() }
+                ?: "$showName - Episode $number"
             Episode(
                 number = number,
                 link = data,
-                title = cloudEpisode.name?.takeIf { it.isNotBlank() }
-                    ?: "$showName - Episode $number",
+                title = title,
                 thumbnail = cloudEpisode.posterUrl?.let { FileUrl(it) },
                 description = cloudEpisode.description,
                 extra = cloudEpisode.season?.let { mapOf("season" to it.toString()) },
+                // The player only asks a source for its videos when the episode carries an
+                // SAnime episode (`ep.sEpisode?.let { loadByVideoServers(...) }`). Without this
+                // the provider was never asked for links at all and every CloudStream episode
+                // ended in "No streams available!" instead of a server list.
+                sEpisode = SEpisode.create().apply {
+                    this.url = data
+                    this.name = title
+                    number.toFloatOrNull()?.let { this.episode_number = it }
+                },
             )
         }
     }
@@ -200,6 +217,7 @@ class CloudStreamSourceAdapter(
         val links = Collections.synchronizedList(mutableListOf<ExtractorLink>())
         val subtitles = Collections.synchronizedList(mutableListOf<SubtitleFile>())
         try {
+            Logger.log("CloudStream ${api.name}: loading links for an episode")
             val timeout = api.loadLinksTimeoutMs ?: DEFAULT_LINK_TIMEOUT_MS
             val finished = withTimeoutOrNull(timeout) {
                 api.loadLinks(
@@ -212,6 +230,8 @@ class CloudStreamSourceAdapter(
             }
             if (finished == null) {
                 Logger.log("CloudStream ${api.name}: link extraction timed out")
+            } else if (links.isEmpty()) {
+                Logger.log("CloudStream ${api.name}: loadLinks returned no links")
             }
         } catch (e: CancellationException) {
             throw e
@@ -220,9 +240,11 @@ class CloudStreamSourceAdapter(
         }
 
         val subtitleTracks = CloudStreamSubtitleAdapter.toTracks(subtitles.toList())
-        return synchronized(links) {
+        val servers = synchronized(links) {
             links.toList()
         }.mapNotNull { link -> link.toVideoServer(subtitleTracks) }
+        Logger.log("CloudStream ${api.name}: ${servers.size} playable server(s)")
+        return servers
     }
 
     override suspend fun getVideoExtractor(server: VideoServer): VideoExtractor? =
