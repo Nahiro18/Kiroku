@@ -15,7 +15,6 @@ import ani.dantotsu.media.MediaType
 import ani.dantotsu.media.Type
 import ani.dantotsu.parsers.novel.NovelExtensionManager
 import eu.kanade.tachiyomi.extension.InstallStep
-import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
 import eu.kanade.tachiyomi.extension.manga.MangaExtensionManager
 import uy.kohesive.injekt.injectLazy
 import java.util.Collections
@@ -26,7 +25,6 @@ import java.util.concurrent.atomic.AtomicReference
  */
 abstract class Installer(private val service: Service) {
 
-    private val animeExtensionManager: AnimeExtensionManager by injectLazy()
     private val mangaExtensionManager: MangaExtensionManager by injectLazy()
     private val novelExtensionManager: NovelExtensionManager by injectLazy()
     private val torrentAddonManager: TorrentAddonManager by injectLazy()
@@ -71,7 +69,8 @@ abstract class Installer(private val service: Service) {
     open fun processEntry(entry: Entry) {
         if (entry.type is MediaType) {
             when (entry.type) {
-                MediaType.ANIME -> animeExtensionManager.setInstalling(entry.downloadId)
+                // Aniyomi extensions are tracked by the extension runtime host.
+                MediaType.ANIME -> Unit
                 MediaType.MANGA -> mangaExtensionManager.setInstalling(entry.downloadId)
                 MediaType.NOVEL -> novelExtensionManager.setInstalling(entry.downloadId)
             }
@@ -105,10 +104,7 @@ abstract class Installer(private val service: Service) {
         if (completedEntry != null) {
             if (completedEntry.type is MediaType) {
                 when (completedEntry.type) {
-                    MediaType.ANIME -> animeExtensionManager.updateInstallStep(
-                        completedEntry.downloadId,
-                        resultStep
-                    )
+                    MediaType.ANIME -> Unit
 
                     MediaType.MANGA -> mangaExtensionManager.updateInstallStep(
                         completedEntry.downloadId,
@@ -168,10 +164,7 @@ abstract class Installer(private val service: Service) {
 
             if (it.type is MediaType) {
                 when (it.type) {
-                    MediaType.ANIME -> animeExtensionManager.updateInstallStep(
-                        it.downloadId,
-                        InstallStep.Error
-                    )
+                    MediaType.ANIME -> Unit
 
                     MediaType.MANGA -> mangaExtensionManager.updateInstallStep(
                         it.downloadId,
@@ -220,10 +213,7 @@ abstract class Installer(private val service: Service) {
             }
             if (toCancel.type is MediaType) {
                 when (toCancel.type) {
-                    MediaType.ANIME -> animeExtensionManager.updateInstallStep(
-                        downloadId,
-                        InstallStep.Idle
-                    )
+                    MediaType.ANIME -> Unit
 
                     MediaType.MANGA -> mangaExtensionManager.updateInstallStep(
                         downloadId,

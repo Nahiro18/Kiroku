@@ -1,0 +1,28 @@
+{
+  "commit": "e6ba3f2840bd",
+  "files": {
+    "README.generated.md": "925800359f3032caccffc586c151697a5e9aff3758611867631584c8e2c287ea",
+    "build.gradle": "e9ce2dbfb73b40640cd369501e933a307598c5226cbde0dc5d6063d6ca9d03e1",
+    "consumer-rules.pro": "abae85ce885e2f8fbe392b9784db8b9d856e564e5355e417a929f9d059152f6e",
+    "src/main/AndroidManifest.xml": "b4be1d0cb6479e29befb86d5c88a7626f5cb3511492bfbfa0c707d7f214f0dfb",
+    "src/main/kotlin/com/universalruntime/adapter/UpstreamArtifact.kt": "ce46e4a7c0201f434977824ea944019540fba761489218edeaff924e37701549",
+    "src/main/kotlin/com/universalruntime/adapter/UpstreamArtifactStore.kt": "cf339c32ab610c99fdf3aab4097da03d82b7a87f862ecbb658eb68fb8edb5d68",
+    "src/main/kotlin/com/universalruntime/adapter/UpstreamHost.kt": "0a933e64b1eb70d1f29306e72fd08c5f8b0c9678dfad2591a44805a18cc5525d",
+    "src/main/kotlin/com/universalruntime/adapter/UpstreamRuntimeLoader.kt": "196ae04660609e05ad610707b2a8e90e4d7de2d759e68b618721c25bfbeef5ee",
+    "src/main/kotlin/com/universalruntime/adapter/generated/UpstreamPin.kt": "07305c3467642c289e51cf4d191aa19ad36ad2a08d3fbc0359690ae7a0173430",
+    "src/main/kotlin/com/universalruntime/core/contract/UpstreamApi.kt": "e28ceb70dec58162ba0c39c09f6a933fc905adc95dd35f9bde2b0a04103a7dce",
+    "src/main/kotlin/com/universalruntime/core/convert/UpstreamConvert.kt": "d5d12b55f34c15eb7a3c5f92c0c1cee92cbf240935ced30399ad626be04c2056",
+    "src/main/kotlin/com/universalruntime/core/error/RuntimeFailure.kt": "8e4e8cdf3e65c621967fb88bf5d133f4026fd6eae9e7b0d2a009e0dbf358ba73",
+    "src/main/kotlin/com/universalruntime/core/model/Models.kt": "3925a3dbfd93654e8df918528524c06f21c877600321f01c175c3398b44d1ef2",
+    "src/main/kotlin/com/universalruntime/sdk/AniyomiSourceApi.kt": "b3889fbb228a67275df0b1a826ccb55f9dbc0a08a8dcb2ac7b967388e883f75a",
+    "src/main/kotlin/com/universalruntime/sdk/CloudStreamApi.kt": "333b314c7560b899f88652181c0eb6a852c31248b894140ac5e5ddb9f05a6288",
+    "src/main/kotlin/com/universalruntime/sdk/ExtensionsApi.kt": "3673769d574f8a58b059ee06ae8081d6d8d2cb26abc23091a5a64f4d91c0f4ef",
+    "src/main/kotlin/com/universalruntime/sdk/KotatsuApi.kt": "bb6c47b2877e21588a96e333a5efc0e86c7c56a75aafa2e0236983dda9ff34f6",
+    "src/main/kotlin/com/universalruntime/sdk/RuntimeConfig.kt": "b05b0dcfa9b59a9338d8f096fec4487bbdd8826b5e12f13e3cdd50a7c0ff1b1b",
+    "src/main/kotlin/com/universalruntime/sdk/RuntimeState.kt": "82f885c193a6e04d6823727c4c8210d085effab1acee12ab33a565cdb2fef7ee",
+    "src/main/kotlin/com/universalruntime/sdk/UniversalExtensionRuntime.kt": "2b4af8fcd68e2a7cdee9aa33c135f27ecdab6fc701916a9f47e2b3f5a77ee022",
+    "src/main/kotlin/com/universalruntime/sdk/internal/RuntimeEngine.kt": "88159157adbbb45669b636eb23a4432959638eeabacdb2dda0cef9ff7a9b7fa6"
+  },
+  "repository": "https://github.com/saizenasato/universal-anymex-kotlin",
+  "schemaVersion": 1
+}

@@ -21,13 +21,26 @@ import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.util.customAlertDialog
 import com.xwray.groupie.GroupieAdapter
 import com.xwray.groupie.viewbinding.BindableItem
-import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
 import eu.kanade.tachiyomi.extension.manga.MangaExtensionManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+
+/**
+ * Reloads the available extension catalog after a repository was added or removed.
+ */
+fun addRepositoryRefresh(mediaType: MediaType) {
+    if (mediaType == MediaType.ANIME) return
+    CoroutineScope(Dispatchers.IO).launch {
+        when (mediaType) {
+            MediaType.MANGA -> Injekt.get<MangaExtensionManager>().findAvailableExtensions()
+            MediaType.NOVEL -> Injekt.get<NovelExtensionManager>().findAvailableExtensions()
+            MediaType.ANIME -> Unit
+        }
+    }
+}
 
 class RepoItem(
     val url: String,
@@ -210,15 +223,8 @@ class AddRepositoryBottomSheet : BottomSheetDialogFragment() {
             } else input
 
             when (mediaType) {
-                MediaType.ANIME -> {
-                    val anime =
-                        PrefManager.getVal<Set<String>>(PrefName.AnimeExtensionRepos)
-                            .plus(validLink)
-                    PrefManager.setVal(PrefName.AnimeExtensionRepos, anime)
-                    CoroutineScope(Dispatchers.IO).launch {
-                        Injekt.get<AnimeExtensionManager>().findAvailableExtensions()
-                    }
-                }
+                // Aniyomi repositories are managed by the extension runtime host.
+                MediaType.ANIME -> Unit
 
                 MediaType.MANGA -> {
                     val manga =
@@ -244,15 +250,8 @@ class AddRepositoryBottomSheet : BottomSheetDialogFragment() {
 
         fun removeRepo(input: String, mediaType: MediaType) {
             when (mediaType) {
-                MediaType.ANIME -> {
-                    val anime =
-                        PrefManager.getVal<Set<String>>(PrefName.AnimeExtensionRepos)
-                            .minus(input)
-                    PrefManager.setVal(PrefName.AnimeExtensionRepos, anime)
-                    CoroutineScope(Dispatchers.IO).launch {
-                        Injekt.get<AnimeExtensionManager>().findAvailableExtensions()
-                    }
-                }
+                // Aniyomi repositories are managed by the extension runtime host.
+                MediaType.ANIME -> Unit
 
                 MediaType.MANGA -> {
                     val manga =

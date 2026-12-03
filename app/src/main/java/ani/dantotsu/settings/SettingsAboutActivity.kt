@@ -2,9 +2,11 @@ package ani.dantotsu.settings
 
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.lifecycleScope
@@ -18,9 +20,9 @@ import ani.dantotsu.initActivity
 import ani.dantotsu.navBarHeight
 import ani.dantotsu.others.AppUpdater
 import ani.dantotsu.others.CustomBottomDialog
-import ani.dantotsu.restartApp
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
+import ani.dantotsu.snackString
 import ani.dantotsu.statusBarHeight
 import ani.dantotsu.themes.ThemeManager
 import ani.dantotsu.util.Logger
@@ -30,6 +32,14 @@ import kotlinx.coroutines.launch
 
 class SettingsAboutActivity : AppCompatActivity() {
     private lateinit var binding: ActivitySettingsAboutBinding
+    private val logFolderPicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            // A null uri means the picker was dismissed, so the current folder stays.
+            if (uri == null) return@registerForActivityResult
+            Logger.setLogFolder(this, uri)
+            snackString("Logging to ${Logger.logPath() ?: "the chosen folder"}")
+            recreate()
+        }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ThemeManager(this).applyTheme()
@@ -100,8 +110,15 @@ class SettingsAboutActivity : AppCompatActivity() {
                         isChecked = PrefManager.getVal(PrefName.LogToFile),
                         switch = { isChecked, _ ->
                             PrefManager.setVal(PrefName.LogToFile, isChecked)
-                            Logger.clearLog()
-                            restartApp()
+                            // The file is opened on the next log line, so the switch takes
+                            // effect at once. Restarting the app here killed it before the
+                            // preference had been written, which left the switch looking broken.
+                            if (isChecked) {
+                                Logger.log(Log.WARN, "App: Logging started")
+                                snackString("Logging to ${Logger.logPath() ?: "file"}")
+                            } else {
+                                snackString("Logging stopped")
+                            }
                         },
                         attachToSwitch = {
                             it.settingsExtraIcon.visibility = View.VISIBLE
@@ -110,6 +127,27 @@ class SettingsAboutActivity : AppCompatActivity() {
                                 Logger.shareLog(context)
                             }
 
+                        }
+                    ),
+                    Settings(
+                        type = 1,
+                        name = getString(R.string.log_folder),
+                        desc = getString(R.string.log_folder_desc),
+                        icon = R.drawable.ic_round_sd_card_24,
+                        onClick = {
+                            logFolderPicker.launch(Logger.logFolderUri())
+                        }
+                    ),
+                    Settings(
+                        type = 1,
+                        name = getString(R.string.log_folder_reset),
+                        desc = getString(R.string.log_folder_reset_desc),
+                        icon = R.drawable.ic_round_refresh_24,
+                        isVisible = Logger.logFolderUri() != null,
+                        onClick = {
+                            Logger.setLogFolder(context, null)
+                            snackString(getString(R.string.log_folder_reset_done))
+                            recreate()
                         }
                     ),
                     Settings(

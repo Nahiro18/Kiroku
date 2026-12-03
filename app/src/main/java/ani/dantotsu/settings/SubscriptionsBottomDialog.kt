@@ -12,7 +12,6 @@ import ani.dantotsu.databinding.BottomSheetRecyclerBinding
 import ani.dantotsu.notifications.subscription.SubscriptionHelper
 import ani.dantotsu.parsers.novel.NovelExtensionManager
 import com.xwray.groupie.GroupieAdapter
-import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
 import eu.kanade.tachiyomi.extension.manga.MangaExtensionManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -22,7 +21,6 @@ class SubscriptionsBottomDialog : BottomSheetDialogFragment() {
     private val binding get() = _binding!!
     private val adapter: GroupieAdapter = GroupieAdapter()
     private var subscriptions: Map<Int, SubscriptionHelper.Companion.SubscribeMedia> = mapOf()
-    private val animeExtension: AnimeExtensionManager = Injekt.get()
     private val mangaExtensions: MangaExtensionManager = Injekt.get()
     private val novelExtensions: NovelExtensionManager = Injekt.get()
 
@@ -66,9 +64,6 @@ class SubscriptionsBottomDialog : BottomSheetDialogFragment() {
 
     private fun getParserIcon(parserName: String): Drawable? {
         return when {
-            animeExtension.installedExtensionsFlow.value.any { it.name == parserName } ->
-                animeExtension.installedExtensionsFlow.value.find { it.name == parserName }?.icon
-
             mangaExtensions.installedExtensionsFlow.value.any { it.name == parserName } ->
                 mangaExtensions.installedExtensionsFlow.value.find { it.name == parserName }?.icon
 

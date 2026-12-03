@@ -18,6 +18,7 @@ import ani.dantotsu.download.DownloadsManager.Companion.getDirSize
 import ani.dantotsu.media.Media
 import ani.dantotsu.media.MediaNameAdapter
 import ani.dantotsu.media.MediaType
+import ani.dantotsu.parsers.cleanEpisodeNumber
 import ani.dantotsu.setAnimation
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.util.customAlertDialog
@@ -114,8 +115,9 @@ class EpisodeAdapter(
                     ep.thumb?.let { if (it.url.isNotEmpty()) GlideUrl(it.url) { it.headers } else null }
                 Glide.with(binding.itemMediaImage).load(thumb ?: media.cover).override(400, 0)
                     .into(binding.itemMediaImage)
-                binding.itemEpisodeNumber.text = ep.number
-                binding.itemEpisodeTitle.text = if (ep.number == title) "Episode $title" else title
+                binding.itemEpisodeNumber.text = ep.number.cleanEpisodeNumber()
+                binding.itemEpisodeTitle.text =
+                    if (ep.number.cleanEpisodeNumber() == title) "Episode $title" else title
 
                 if (ep.filler) {
                     binding.itemEpisodeFiller.visibility = View.VISIBLE
@@ -166,7 +168,7 @@ class EpisodeAdapter(
                 Glide.with(binding.itemMediaImage).load(thumb ?: media.cover).override(400, 0)
                     .into(binding.itemMediaImage)
 
-                binding.itemEpisodeNumber.text = ep.number
+                binding.itemEpisodeNumber.text = ep.number.cleanEpisodeNumber()
                 binding.itemEpisodeTitle.text = title
                 if (ep.filler) {
                     binding.itemEpisodeFiller.visibility = View.VISIBLE
@@ -206,7 +208,7 @@ class EpisodeAdapter(
                     if (batchMode) toggleBatchSelection(ep.number)
                     else fragment.onEpisodeClick(ep.number)
                 }
-                binding.itemEpisodeNumber.text = ep.number
+                binding.itemEpisodeNumber.text = ep.number.cleanEpisodeNumber()
                 binding.itemEpisodeFillerView.isVisible = ep.filler
                 if (media.userProgress != null) {
                     if ((ep.number.toFloatOrNull() ?: 9999f) <= media.userProgress!!.toFloat())

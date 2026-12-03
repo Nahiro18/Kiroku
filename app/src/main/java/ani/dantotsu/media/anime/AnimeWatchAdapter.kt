@@ -2,10 +2,10 @@ package ani.dantotsu.media.anime
 
 import android.content.Intent
 import android.net.Uri
+import android.text.InputType
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ArrayAdapter
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import androidx.core.content.ContextCompat
@@ -33,9 +33,9 @@ import ani.dantotsu.openSettings
 import ani.dantotsu.others.LanguageMapper
 import ani.dantotsu.others.webview.CookieCatcher
 import ani.dantotsu.parsers.AnimeSources
-import ani.dantotsu.parsers.DynamicAnimeParser
 import ani.dantotsu.parsers.OfflineAnimeParser
 import ani.dantotsu.parsers.WatchSources
+import ani.dantotsu.parsers.cleanEpisodeNumber
 import ani.dantotsu.px
 import ani.dantotsu.settings.FAQActivity
 import ani.dantotsu.settings.saving.PrefManager
@@ -131,16 +131,8 @@ class AnimeWatchAdapter(
             }
         }
 
-        binding.mediaSource.setAdapter(
-            ArrayAdapter(
-                fragment.requireContext(),
-                R.layout.item_dropdown,
-                watchSources.visibleNames(showNsfw, source)
-            )
-        )
         binding.mediaSourceTitle.isSelected = true
-        binding.mediaSource.setOnItemClickListener { _, _, i, _ ->
-            val real = visibleSources[i]
+        val pickSource: (Int) -> Unit = { real ->
             fragment.onSourceChange(real).apply {
                 binding.mediaSourceTitle.text = showUserText
                 showUserTextListener = { MainScope().launch { binding.mediaSourceTitle.text = it } }
@@ -149,38 +141,28 @@ class AnimeWatchAdapter(
                 changing = false
                 binding.animeSourceDubbedCont.isVisible = isDubAvailableSeparately()
                 source = real
+                binding.mediaSource.setText(watchSources.names[real], false)
                 setLanguageList(0, real)
             }
             subscribeButton(false)
             fragment.loadEpisodes(real, false)
         }
-
-        binding.mediaSourceLanguage.setOnItemClickListener { _, _, i, _ ->
-            // Check if 'extension' and 'selected' properties exist and are accessible
-            (watchSources[source] as? DynamicAnimeParser)?.let { ext ->
-                ext.sourceLanguage = i
-                fragment.onLangChange(i)
-                fragment.onSourceChange(media.selected!!.sourceIndex).apply {
-                    binding.mediaSourceTitle.text = showUserText
-                    showUserTextListener =
-                        { MainScope().launch { binding.mediaSourceTitle.text = it } }
-                    changing = true
-                    binding.animeSourceDubbed.isChecked = selectDub
-                    changing = false
-                    binding.animeSourceDubbedCont.isVisible = isDubAvailableSeparately()
-                    setLanguageList(i, source)
-                }
-                subscribeButton(false)
-                fragment.loadEpisodes(media.selected!!.sourceIndex, true)
-            } ?: run { }
+        // The picker is a bottom sheet; the field only displays the current source.
+        binding.mediaSource.inputType = InputType.TYPE_NULL
+        binding.mediaSource.isCursorVisible = false
+        binding.mediaSource.setOnClickListener {
+            autoSelect = false
+            openSourceSelector(pickSource)
+        }
+        binding.mediaSourceNameContainer.setEndIconOnClickListener {
+            autoSelect = false
+            openSourceSelector(pickSource)
         }
 
-        // Settings
-        binding.mediaSourceSettings.setOnClickListener {
-            (watchSources[source] as? DynamicAnimeParser)?.let { ext ->
-                fragment.openSettings(ext.extension)
-            }
-        }
+        // Runtime extensions expose a single language, so there is no per-source picker.
+
+        // Runtime extensions do not expose a settings screen.
+        binding.mediaSourceSettings.isVisible = false
 
         // Icons
 
@@ -202,6 +184,11 @@ class AnimeWatchAdapter(
 
         binding.mediaSourceSubscribe.setOnLongClickListener {
             openSettings(fragment.requireContext(), CHANNEL_SUBSCRIPTION_CHECK)
+        }
+
+        // Batch download
+        binding.mediaSourceBatchDownload.setOnClickListener {
+            fragment.showBatchDownloadSheet()
         }
 
         // Nested Button
@@ -258,32 +245,6 @@ class AnimeWatchAdapter(
                     style = 2
                     layoutText.setText(R.string.compact)
                     run = true
-                }
-                mediaWebviewContainer.setOnClickListener {
-                    if (!WebViewUtil.supportsWebView(fragment.requireContext())) {
-                        toast(R.string.webview_not_installed)
-                    }
-                    // Start CookieCatcher activity
-                    if (watchSources.names.isNotEmpty() && source in 0 until watchSources.names.size) {
-                        val sourceAHH = watchSources[source] as? DynamicAnimeParser
-                        val sourceHttp =
-                            sourceAHH?.extension?.sources?.firstOrNull() as? AnimeHttpSource
-                        val url = sourceHttp?.baseUrl
-                        url?.let {
-                            refresh = true
-                            val headersMap = try {
-                                sourceHttp.headers.toMultimap()
-                                    .mapValues { it.value.getOrNull(0) ?: "" }
-                            } catch (e: Exception) {
-                                emptyMap()
-                            }
-                            val intent =
-                                Intent(fragment.requireContext(), CookieCatcher::class.java)
-                                    .putExtra("url", url)
-                                    .putExtra("headers", headersMap as HashMap<String, String>)
-                            startActivity(fragment.requireContext(), intent, null)
-                        }
-                    }
                 }
                 resetProgress.setOnClickListener {
                     fragment.requireContext().customAlertDialog().apply {
@@ -458,7 +419,7 @@ class AnimeWatchAdapter(
 
                     binding.mediaSourceContinueText.text =
                         currActivity()!!.getString(
-                            R.string.continue_episode, ep.number, if (ep.filler)
+                            R.string.continue_episode, ep.number.cleanEpisodeNumber(), if (ep.filler)
                                 currActivity()!!.getString(R.string.filler_tag)
                             else
                                 "", cleanedTitle
@@ -503,13 +464,6 @@ class AnimeWatchAdapter(
                     val showNsfw: Boolean = PrefManager.getVal(PrefName.ShowAdultContent)
                     val visibleSources =
                         watchSources.visibleIndices(showNsfw, media.selected!!.sourceIndex)
-                    binding.mediaSource.setAdapter(
-                        ArrayAdapter(
-                            fragment.requireContext(),
-                            R.layout.item_dropdown,
-                            visibleSources.map { watchSources.names[it] }
-                        )
-                    )
                     val nextIndex = visibleSources.firstOrNull { it > media.selected!!.sourceIndex }
                     if (nextIndex != null) {
                         binding.mediaSource.setText(
@@ -527,7 +481,6 @@ class AnimeWatchAdapter(
                         fragment.loadEpisodes(nextIndex, false)
                     }
                 }
-                binding.mediaSource.setOnClickListener { autoSelect = false }
             } else {
                 binding.sourceContinue.visibility = View.GONE
                 binding.sourceNotFound.visibility = View.GONE
@@ -538,34 +491,17 @@ class AnimeWatchAdapter(
         }
     }
 
+    private fun openSourceSelector(onPicked: (Int) -> Unit) {
+        SourceSelectorBottomSheet.newInstance(
+            selectedIndex = media.selected?.sourceIndex ?: 0,
+            showNsfw = PrefManager.getVal(PrefName.ShowAdultContent),
+            onSelected = onPicked,
+        ).show(fragment.requireActivity().supportFragmentManager, "source_selector")
+    }
+
     private fun setLanguageList(lang: Int, source: Int) {
-        val binding = _binding
-        if (watchSources is AnimeSources) {
-            val parser = watchSources[source] as? DynamicAnimeParser
-            if (parser != null) {
-                (watchSources[source] as? DynamicAnimeParser)?.let { ext ->
-                    ext.sourceLanguage = lang
-                }
-                try {
-                    binding?.mediaSourceLanguage?.setText(parser.extension.sources[lang].lang)
-                } catch (e: IndexOutOfBoundsException) {
-                    binding?.mediaSourceLanguage?.setText(
-                        parser.extension.sources.firstOrNull()?.lang ?: "Unknown"
-                    )
-                }
-                val adapter = ArrayAdapter(
-                    fragment.requireContext(),
-                    R.layout.item_dropdown,
-                    parser.extension.sources.map { LanguageMapper.getLanguageName(it.lang) }
-                )
-                val items = adapter.count
-
-                binding?.mediaSourceLanguageContainer?.visibility =
-                    if (items > 1) View.VISIBLE else View.GONE
-                binding?.mediaSourceLanguage?.setAdapter(adapter)
-
-            }
-        }
+        // Runtime and CloudStream sources expose a single language, so there is no picker.
+        _binding?.mediaSourceLanguageContainer?.visibility = View.GONE
     }
 
     override fun getItemCount(): Int = 1

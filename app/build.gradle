@@ -11,17 +11,36 @@ def gitCommitHash = providers.exec {
     commandLine("git", "rev-parse", "--verify", "--short", "HEAD")
 }.standardOutput.asText.get().trim()
 
+def releaseKeystorePath = System.getenv("KEYSTORE_PATH")
+def releaseKeystorePassword = System.getenv("KEYSTORE_PASSWORD")
+def releaseKeyAlias = System.getenv("KEY_ALIAS")
+def releaseKeyPassword = System.getenv("KEY_PASSWORD")
+// CI builds may run without signing secrets; fall back to the debug key so the APKs still build.
+def hasReleaseSigning = [releaseKeystorePath, releaseKeystorePassword, releaseKeyAlias, releaseKeyPassword]
+        .every { it != null && !it.trim().isEmpty() }
+
+// Keystore committed to the repository so every release is signed with the SAME key even when the
+// signing secrets are absent. Without it each CI run used a fresh debug key, Android refused the
+// update and the app had to be uninstalled, which wiped the repositories and every other preference.
+def bundledKeystore = rootProject.file("kiroku-release.jks")
+def hasBundledSigning = bundledKeystore.isFile()
+def useReleaseSigning = hasReleaseSigning || hasBundledSigning
+
 android {
     compileSdk 36
 
     signingConfigs {
         release {
-            def keystorePath = System.getenv("KEYSTORE_PATH")
-            if (keystorePath != null) {
-                storeFile file(keystorePath)
-                storePassword System.getenv("KEYSTORE_PASSWORD") ?: error("KEYSTORE_PASSWORD not set")
-                keyAlias System.getenv("KEY_ALIAS") ?: error("KEY_ALIAS not set")
-                keyPassword System.getenv("KEY_PASSWORD") ?: error("KEY_PASSWORD not set")
+            if (hasReleaseSigning) {
+                storeFile file(releaseKeystorePath)
+                storePassword releaseKeystorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            } else if (hasBundledSigning) {
+                storeFile bundledKeystore
+                storePassword "kiroku-release"
+                keyAlias "kiroku"
+                keyPassword "kiroku-release"
             }
         }
     }
@@ -30,9 +49,11 @@ android {
         applicationId "app.redantotsu.asr"
         minSdk 26
         targetSdk 36
-        versionName "1.1.98"
-        versionCode 100001980
-        signingConfig System.getenv("KEYSTORE_PATH") != null ? signingConfigs.release : signingConfigs.debug
+        versionName "1.3.1"
+        // Must stay above the last published build (100003070): Android refuses to install an
+        // update whose versionCode is lower, which silently kept the previous release installed.
+        versionCode 100003071
+        signingConfig useReleaseSigning ? signingConfigs.release : signingConfigs.debug
 
     }
 
@@ -56,6 +77,8 @@ android {
         alpha {
             // applicationIdSuffix ".beta" // Removed to match exact Firebase package
             versionNameSuffix ""
+            // Library modules (including the generated runtime-sdk module) ship debug and release only.
+            matchingFallbacks = ['release']
             manifestPlaceholders.icon_placeholder = "@mipmap/ic_launcher"
             manifestPlaceholders.icon_placeholder_round = "@mipmap/ic_launcher_round"
             debuggable System.getenv("CI") == null
@@ -86,7 +109,7 @@ android {
     }
     kotlinOptions {
         jvmTarget = '17'
-        freeCompilerArgs = ["-Xcontext-receivers", "-Xmulti-platform"]
+        freeCompilerArgs = ["-Xcontext-receivers", "-Xmulti-platform", "-Xskip-metadata-version-check"]
     }
     namespace 'ani.dantotsu'
     
@@ -202,6 +225,15 @@ dependencies {
 
 //  TensorFlow Lite (anime person detector for image-based search)
     implementation 'org.tensorflow:tensorflow-lite:2.16.1'
+
+//  AnymeX extension runtime SDK: loads the unmodified upstream runtime and translates its models
+    implementation project(':runtime-sdk')
+
+//  CloudStream extension runtime (real library + API models used by .cs3 plugins)
+    implementation('com.github.recloudstream.cloudstream:library-android:v4.7.0') {
+        exclude(group: 'com.github.teamnewpipe', module: 'NewPipeExtractor')
+        exclude(group: 'com.uwetrottmann.tmdb2', module: 'tmdb-java')
+    }
 
 //  Aniyomi
     implementation 'io.reactivex:rxjava:1.3.8'

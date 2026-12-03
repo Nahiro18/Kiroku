@@ -1,4 +1,4 @@
-name: Build APK and Notify Discord
+name: Build APK and Release
 
 on:
   workflow_dispatch:
@@ -50,12 +50,18 @@ jobs:
 
     - name: Set up release keystore
       if: ${{ env.SKIP_BUILD != 'true' }}
-      run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/keystore.jks"
+      run: |
+        # Only use the secret keystore when it is actually configured; an empty secret used to
+        # write an empty file that then failed (or re-signed each release with a different key).
+        if [ -n "${{ secrets.KEYSTORE_BASE64 }}" ]; then
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/keystore.jks"
+        fi
 
     - name: Build with Gradle (F-Droid Flavor)
       if: ${{ env.SKIP_BUILD != 'true' }}
       env:
-        KEYSTORE_PATH: ${{ runner.temp }}/keystore.jks
+        # Empty unless the signing repository secrets exist; the committed keystore is used then.
+        KEYSTORE_PATH: ${{ secrets.KEYSTORE_BASE64 != '' && format('{0}/keystore.jks', runner.temp) || '' }}
         KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
@@ -110,43 +116,3 @@ jobs:
         files: app/build/outputs/apk/google/release/*.apk
         generate_release_notes: false
         body: ${{ steps.notes.outputs.NOTES }}
-
-    - name: Notify Discord (Release)
-      if: startsWith(github.ref, 'refs/tags/v')
-      env:
-        WEBHOOK_RELEASE: "https://discordapp.com/api/webhooks/1540855125893972131/OKQDvYiqPbkMLYCi0cXrIjV0sQjcodJrpdYmdCBn0muITJ7p1Ze7BKPpqzm2NxM7vP53"
-        RELEASE_TAG: ${{ github.ref_name }}
-        REPO_NAME: ${{ github.repository }}
-      run: |
-        sleep 10
-        RELEASE_URL="https://github.com/$REPO_NAME/releases/tag/$RELEASE_TAG"
-        ASSET_LIST=""
-        for i in 1 2 3; do
-          ASSET_LIST=$(curl -s "https://api.github.com/repos/$REPO_NAME/releases/tags/$RELEASE_TAG" | jq -r '.assets[]? | "\u2022 [Download](\(.browser_download_url)) | \((.size / 1048576 * 100 | round / 100)) MB | **\(.name)**"')
-          if [ -n "$ASSET_LIST" ]; then break; fi
-          sleep 10
-        done
-        CONTENT="**RELEASE ${RELEASE_TAG}** - **Whats New?** ${RELEASE_URL}"$'\n\n'"${ASSET_LIST}"$'\n\n'"Report bugs in <#1539645809547550782>"
-        PAYLOAD=$(jq -n \
-          --arg username "Kiroku Releases" \
-          --arg title "\ud83c\udf89 New Release: $RELEASE_TAG" \
-          --arg content "$CONTENT" \
-          --arg footer "Version $RELEASE_TAG" \
-          --arg url "$RELEASE_URL" \
-          --argjson color 16753920 \
-          '{
-            username: $username,
-            content: $content,
-            embeds: [{
-              title: $title,
-              url: $url,
-              color: $color,
-              footer: { text: $footer }
-            }]
-          }')
-
-        # 5. Post to Discord
-        curl -H "Content-Type: application/json" \
-             -X POST \
-             -d "$PAYLOAD" \
-             "$WEBHOOK_RELEASE"

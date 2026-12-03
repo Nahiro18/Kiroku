@@ -10,6 +10,9 @@ import ani.dantotsu.addons.download.DownloadAddonManager
 import ani.dantotsu.addons.torrent.TorrentAddonManager
 import ani.dantotsu.aniyomi.anime.custom.AppModule
 import ani.dantotsu.aniyomi.anime.custom.PreferenceModule
+import ani.dantotsu.cloudstream.CloudStreamExtensionManager
+import ani.dantotsu.cloudstream.CloudStreamRepositoryManager
+import ani.dantotsu.cloudstream.CloudStreamRuntime
 import ani.dantotsu.connections.comments.CommentsAPI
 import ani.dantotsu.connections.crashlytics.CrashlyticsInterface
 import ani.dantotsu.notifications.TaskScheduler
@@ -18,6 +21,8 @@ import ani.dantotsu.parsers.AnimeSources
 import ani.dantotsu.parsers.MangaSources
 import ani.dantotsu.parsers.NovelSources
 import ani.dantotsu.parsers.novel.NovelExtensionManager
+import ani.dantotsu.runtime.ExtensionRuntime
+import ani.dantotsu.runtime.KotatsuRuntime
 import ani.dantotsu.settings.SettingsActivity
 import ani.dantotsu.settings.saving.PrefManager
 import ani.dantotsu.settings.saving.PrefName
@@ -25,7 +30,6 @@ import ani.dantotsu.util.FinalExceptionHandler
 import ani.dantotsu.util.Logger
 import com.google.android.material.color.DynamicColors
 import eu.kanade.tachiyomi.data.notification.Notifications
-import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
 import eu.kanade.tachiyomi.extension.manga.MangaExtensionManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,7 +46,6 @@ import uy.kohesive.injekt.api.get
 
 @SuppressLint("StaticFieldLeak")
 class App : Application() {
-    private lateinit var animeExtensionManager: AnimeExtensionManager
     private lateinit var mangaExtensionManager: MangaExtensionManager
     private lateinit var novelExtensionManager: NovelExtensionManager
     private lateinit var lnReaderPluginManager: ani.dantotsu.parsers.novel.lnreader.LnReaderPluginManager
@@ -95,6 +98,15 @@ class App : Application() {
 
         initializeNetwork()
 
+        // Earlier builds shipped an Aniyomi repository as the anime default. The user brings their
+        // own repositories now, so drop that entry from installs that still carry it.
+        runCatching {
+            val pref = PrefName.AnimeExtensionRepos
+            val repos = PrefManager.getVal<Set<String>>(pref)
+            val cleaned = repos.filterNot { it.contains("salmanbappi", ignoreCase = true) }.toSet()
+            if (cleaned != repos) PrefManager.setVal(pref, cleaned)
+        }
+
         setupNotificationChannels()
         if (!LogcatLogger.isInstalled) {
             LogcatLogger.install(AndroidLogcatLogger(LogPriority.VERBOSE))
@@ -109,10 +121,38 @@ class App : Application() {
         }
 
         applicationScope.launch {
-            animeExtensionManager = Injekt.get()
-            animeExtensionManager.findAvailableExtensions()
-            Logger.log("Anime Extensions: ${animeExtensionManager.installedExtensionsFlow.first().map { it.name }}")
-            AnimeSources.init(animeExtensionManager.installedExtensionsFlow)
+            // Anime extensions (Aniyomi and CloudStream) are executed by the Kiroku Extension
+            // Runtime in its own process; the app only keeps the resulting sources.
+            AnimeSources.init()
+        }
+        applicationScope.launch {
+            // CloudStream plugins are loaded from private storage, independently of the
+            // Aniyomi extension APKs. Reloading them refreshes the shared source list.
+            CloudStreamExtensionManager.initialize()
+            CloudStreamRuntime.onProvidersChanged = { AnimeSources.refresh() }
+            CloudStreamRuntime.reload()
+            CloudStreamRepositoryManager.refresh()
+            // A plugin that fell behind the site's markup returns no results at all, so keep the
+            // installed ones on the version their repository advertises, like CloudStream does.
+            runCatching {
+                CloudStreamExtensionManager.updateInstalled(
+                    CloudStreamRepositoryManager.available.value
+                )
+            }.onFailure { Logger.log("CloudStream: plugin update failed: ${it.message}") }
+        }
+        applicationScope.launch {
+            // Aniyomi extensions are executed by the AnymeX runtime, which is loaded into this
+            // process on first use. The runtime is optional: without it the built-in sources keep
+            // working. Sources appear once the runtime reports them, hence the refresh callback.
+            ExtensionRuntime.onExtensionsChanged = { AnimeSources.refresh() }
+            // The engine switch only picks the install path, so the runtime is always connected:
+            // installed sources must show up in the catalogs whatever the switch says.
+            ExtensionRuntime.connect()
+        }
+        applicationScope.launch {
+            // Kotatsu parsers live in their own folder and are scanned by the runtime, so the
+            // list has to be read before MangaSources starts observing it.
+            runCatching { KotatsuRuntime.refresh() }
         }
         applicationScope.launch {
             mangaExtensionManager = Injekt.get()
@@ -150,8 +190,8 @@ class App : Application() {
                 Logger.log(e)
             }
         }
-        // Initialize addon managers so installed download/torrent addons are detected
-        // and their install/update/uninstall listeners are registered at startup.
+        // Initialize the addon managers so installed download/torrent addons are detected and their
+        // install/update/uninstall listeners are registered at startup.
         applicationScope.launch {
             kotlinx.coroutines.delay(3000)
             downloadAddonManager = Injekt.get()

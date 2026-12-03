@@ -190,6 +190,9 @@
             android:parentActivityName=".MainActivity"
             android:windowSoftInputMode="adjustResize|stateHidden" />
         <activity
+            android:name=".settings.ExtensionRuntimeActivity"
+            android:parentActivityName=".MainActivity" />
+        <activity
             android:name=".widgets.statistics.ProfileStatsConfigure"
             android:exported="true">
             <intent-filter>
@@ -213,6 +216,9 @@
         <activity
             android:name=".profile.notification.NotificationActivity"
             android:label="Inbox Activity"
+            android:parentActivityName=".MainActivity" />
+        <activity
+            android:name=".download.DownloadsActivity"
             android:parentActivityName=".MainActivity" />
         <activity
             android:name=".others.imagesearch.ImageSearchActivity"

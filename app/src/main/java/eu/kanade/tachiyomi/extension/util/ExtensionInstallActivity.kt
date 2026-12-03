@@ -11,7 +11,6 @@ import ani.dantotsu.media.AddonType
 import ani.dantotsu.media.MediaType
 import ani.dantotsu.parsers.novel.NovelExtensionManager
 import eu.kanade.tachiyomi.extension.InstallStep
-import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
 import eu.kanade.tachiyomi.extension.manga.MangaExtensionManager
 import eu.kanade.tachiyomi.util.system.getSerializableExtraCompat
 import eu.kanade.tachiyomi.util.system.hasMiuiPackageInstaller
@@ -94,7 +93,7 @@ class ExtensionInstallActivity : AppCompatActivity() {
         if (mediaType != null) {
             when (mediaType) {
                 MediaType.ANIME -> {
-                    Injekt.get<AnimeExtensionManager>().updateInstallStep(downloadId, newStep)
+                    // Aniyomi extensions are installed and tracked by the extension runtime host.
                 }
 
                 MediaType.MANGA -> {
