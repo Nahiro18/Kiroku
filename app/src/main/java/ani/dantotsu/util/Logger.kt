@@ -113,7 +113,18 @@ object Logger {
     fun init(context: Context) {
         appContext = context.applicationContext ?: context
         if (!enabled() || file != null) return
-        write("log started\n" + getDeviceAndAppInfo(context))
+        loggerExecutor.execute {
+            try {
+                val target = currentFile() ?: return@execute
+                target.appendText("log started\n")
+                target.appendText(getDeviceAndAppInfo(context))
+            } catch (t: Throwable) {
+                // Never let a failing device-info call crash the app at startup.
+                Injekt.get<CrashlyticsInterface>()
+                    .logException(if (t is Exception) t else Exception(t))
+                Log.e("Kiroku", "Opening the log file failed: ${t.message}")
+            }
+        }
     }
 
     private val secretQuery = Regex(
