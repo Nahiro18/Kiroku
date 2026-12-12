@@ -52,6 +52,15 @@
             android:orientation="horizontal">
 
             <ImageButton
+                android:id="@+id/extensionsPlatformLogo"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?android:attr/selectableItemBackground"
+                android:contentDescription="@string/extensions_platform_switch"
+                app:srcCompat="@drawable/ic_platform_aniyomi"
+                app:tint="@null" />
+
+            <ImageButton
                 android:id="@+id/testButton"
                 android:layout_width="48dp"
                 android:layout_height="48dp"

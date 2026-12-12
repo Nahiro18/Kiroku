@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="extensions_platform_switch">Switch extension platform</string>
+    <string name="extensions_platform_aniyomi">Aniyomi</string>
+    <string name="extensions_platform_cloudstream">Cloudstream</string>
+    <string name="cloudstream_repositories">Cloudstream repositories</string>
+    <string name="cloudstream_repository_desc">Paste a repo.json link, or type the shortcode megarepo for the official Mega repository.</string>
+    <string name="cloudstream_repository_hint">Repository link or shortcode</string>
+    <string name="cloudstream_repository_invalid">Enter a repo.json link or a valid shortcode</string>
+    <string name="cloudstream_repository_failed">Could not read this repository</string>
+    <string name="cloudstream_repository_added">Repository added</string>
+    <string name="cloudstream_repository_removed">Repository removed</string>
+    <string name="cloudstream_no_repositories">No Cloudstream repositories added</string>
+    <string name="cloudstream_no_available">No Cloudstream extensions found</string>
+    <string name="cloudstream_no_installed">No Cloudstream extensions installed</string>
+    <string name="cloudstream_install_failed">Could not install %1$s</string>
+    <string name="cloudstream_installed_success">Installed %1$s</string>
+    <string name="cloudstream_uninstalled_success">Removed %1$s</string>
+    <string name="cloudstream_uninstall_confirm">Remove %1$s? Its sources will stop working.</string>
+    <string name="cloudstream_uninstall">Remove</string>
+    <string name="install_anime_extensions_privately">Install anime extensions only to Kiroku</string>
+    <string name="install_anime_extensions_privately_desc">Install anime extensions privately without Android Package Manager.</string>
+    <string name="install_manga_extensions_privately">Install manga extensions only to Kiroku</string>
+    <string name="install_manga_extensions_privately_desc">Install manga extensions privately without Android Package Manager.</string>
+</resources>

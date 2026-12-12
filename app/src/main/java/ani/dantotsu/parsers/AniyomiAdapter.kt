@@ -9,8 +9,11 @@ import ani.dantotsu.media.manga.MangaCache
 import ani.dantotsu.snackString
 import ani.dantotsu.util.Logger
 import eu.kanade.tachiyomi.animesource.AnimeCatalogueSource
+import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.ConfigurableAnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
+import eu.kanade.tachiyomi.animesource.model.Hoster
+import eu.kanade.tachiyomi.animesource.model.Hoster.Companion.NO_HOSTER_LIST
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.model.SEpisode
 import eu.kanade.tachiyomi.animesource.model.Track
@@ -223,16 +226,140 @@ class DynamicAnimeParser(extension: AnimeExtension.Installed) : AnimeParser() {
         } catch (e: Exception) {
             sourceLanguage = 0
             extension.sources[sourceLanguage]
-        } as? AnimeHttpSource ?: (extension.sources[sourceLanguage] as? AnimeCatalogueSource
-            ?: return emptyList())
+        } as? AnimeSource ?: return emptyList()
 
         return try {
-            val videos = source.getVideoList(sEpisode)
+            val videos = getVideoList(source, sEpisode)
             videos.map { videoToVideoServer(it) }
         } catch (e: Exception) {
             Logger.log("Exception occurred: ${e.message}")
             emptyList()
+        } catch (e: NoSuchMethodError) {
+            Logger.log("Streams: ${source.name} hoster API missing: ${e.message}")
+            emptyList()
         }
+    }
+
+    /** A stream counts only when it has a usable link, not just a title. */
+    internal fun Video.isPlayableForPicker(): Boolean =
+        videoUrl.isNotBlank() && videoUrl != "null"
+
+    /**
+     * Collects the streams of an episode. Extension versions 16 and newer split the work in
+     * hosters: the episode gives a hoster list and each hoster gives its videos. Older
+     * extensions return the videos directly. Both are tried, the newer one first, so no
+     * extension type is left without streams.
+     */
+    suspend fun getVideoList(
+        source: AnimeSource,
+        episode: SEpisode
+    ): List<Video> {
+        val hosters = runCatching {
+            source.getHosterList(episode)
+        }.getOrElse { logStreamFailure("hoster list", source, it); emptyList() }
+
+        suspend fun fetchDirectVideos(): List<Video> = runCatching {
+            source.getVideoList(episode)
+        }.getOrElse { logStreamFailure("video list", source, it); emptyList() }
+
+        val sortedHosters = runCatching {
+            if (source is AnimeHttpSource) source.run { hosters.sortHosters() } else hosters
+        }.getOrElse { hosters }
+
+        val hosterVideos = if (sortedHosters.isNotEmpty()) {
+            coroutineScope {
+                sortedHosters.map { hoster ->
+                    async(Dispatchers.IO) {
+                        val videos = when {
+                            !hoster.videoList.isNullOrEmpty() -> hoster.videoList
+                            else -> runCatching {
+                                source.getVideoList(hoster)
+                            }.getOrElse { logStreamFailure("hoster videos", source, it); emptyList() }
+                        }
+
+                        videos.map { video ->
+                            val resolved = resolveVideo(source, video)
+                            val title = if (
+                                hoster.hosterName.isBlank() ||
+                                hoster.hosterName == NO_HOSTER_LIST
+                            ) {
+                                resolved.videoTitle
+                            } else {
+                                "${hoster.hosterName} - ${resolved.videoTitle}"
+                            }
+
+                            resolved.copy(
+                                videoTitle = title,
+                                initialized = true
+                            )
+                        }
+                    }
+                }.awaitAll().flatten()
+            }
+        } else {
+            emptyList()
+        }
+
+        val directVideos = if (hosterVideos.any { it.isPlayableForPicker() }) {
+            emptyList()
+        } else {
+            fetchDirectVideos()
+        }
+
+        val resolvedDirect = coroutineScope {
+            directVideos.map {
+                async(Dispatchers.IO) {
+                    resolveVideo(source, it)
+                }
+            }.awaitAll()
+        }
+
+        val allVideos = (resolvedDirect + hosterVideos)
+            .map { v ->
+                if (v.videoUrl.isNotBlank() && v.videoUrl != "null") v
+                else if (v.url.isNotBlank() && v.url != "null") v.copy(videoUrl = v.url)
+                else v
+            }
+            .distinctBy { if (it.videoUrl.isNotBlank() && it.videoUrl != "null") it.videoUrl else it.videoTitle }
+            .filter { it.videoUrl.isNotBlank() && it.videoUrl != "null" }
+
+        return runCatching {
+            if (source is AnimeHttpSource) source.run { allVideos.sortVideos() } else allVideos
+        }.getOrElse { allVideos }
+    }
+
+    private fun logStreamFailure(step: String, source: AnimeSource, e: Throwable) {
+        if (e is CancellationException) throw e
+        Logger.log("Streams: ${source.name} $step failed: ${e.javaClass.simpleName}: ${e.message}")
+    }
+
+    private suspend fun resolveVideo(
+        source: AnimeSource,
+        video: Video
+    ): Video {
+        if (video.initialized && video.videoUrl.isNotEmpty() && video.videoUrl != "null") {
+            return video
+        }
+
+        fun isUsable(v: Video?) =
+            v != null && v.videoUrl.isNotBlank() && v.videoUrl != "null"
+
+        val modern = runCatching {
+            if (source is AnimeHttpSource) source.resolveVideo(video) else null
+        }.getOrElse { logStreamFailure("resolve video", source, it); null }
+        if (isUsable(modern)) return modern!!
+
+        if (video.videoUrl == "null" || video.videoUrl.isEmpty()) {
+            val newUrl = runCatching {
+                if (source is AnimeHttpSource) source.getVideoUrl(video) else null
+            }.getOrElse { logStreamFailure("video url", source, it); null }
+
+            if (!newUrl.isNullOrEmpty() && newUrl != "null") {
+                return video.copy(videoUrl = newUrl, initialized = true)
+            }
+        }
+
+        return video
     }
 
 
@@ -585,7 +712,7 @@ class VideoServerPassthrough(private val videoServer: VideoServer) : VideoExtrac
             number,
             format!!,
             FileUrl(videoUrl, headersMap),
-            if (aniVideo.totalContentLength == 0L) null else aniVideo.bytesDownloaded.toDouble()
+            null
         )
     }
 

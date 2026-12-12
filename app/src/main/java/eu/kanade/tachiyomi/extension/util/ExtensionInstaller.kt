@@ -16,6 +16,8 @@ import ani.dantotsu.R
 import ani.dantotsu.media.AddonType
 import ani.dantotsu.media.MediaType
 import ani.dantotsu.media.Type
+import ani.dantotsu.settings.saving.PrefManager
+import ani.dantotsu.settings.saving.PrefName
 import ani.dantotsu.toast
 import ani.dantotsu.util.Logger
 import com.jakewharton.rxrelay.PublishRelay
@@ -23,6 +25,7 @@ import eu.kanade.domain.base.BasePreferences
 import eu.kanade.tachiyomi.extension.InstallStep
 import eu.kanade.tachiyomi.extension.installer.Installer
 import eu.kanade.tachiyomi.util.storage.getUriCompat
+import eu.kanade.tachiyomi.util.system.isPackageInstalled
 import rx.Observable
 import rx.android.schedulers.AndroidSchedulers
 import uy.kohesive.injekt.Injekt
@@ -83,18 +86,24 @@ class ExtensionInstaller(private val context: Context) {
         downloadReceiver.register()
 
         val downloadUri = url.toUri()
+        val fileName = downloadUri.lastPathSegment ?: "$pkgName.apk"
+        val destDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+        if (destDir != null) {
+            File(destDir, fileName).delete()
+        }
+
         val request = DownloadManager.Request(downloadUri)
             .setTitle(name)
             .setMimeType(APK_MIME)
             .setDestinationInExternalFilesDir(
                 context,
                 Environment.DIRECTORY_DOWNLOADS,
-                downloadUri.lastPathSegment
+                fileName
             )
             .setDescription(type.asText())
             .setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI or DownloadManager.Request.NETWORK_MOBILE)
             .setAllowedOverRoaming(true)
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
 
         val id = downloadManager.enqueue(request)
         activeDownloads[pkgName] = id
@@ -139,13 +148,50 @@ class ExtensionInstaller(private val context: Context) {
             }
     }
 
+    private fun getDownloadFile(downloadId: Long): File? {
+        return try {
+            val uri = downloadManager.getUriForDownloadedFile(downloadId) ?: return null
+            val tempFile = File(context.cacheDir, "temp_install_$downloadId.apk")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                tempFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+            tempFile
+        } catch (e: Exception) {
+            Logger.log("getDownloadFile failed: $e")
+            null
+        }
+    }
+
     /**
      * Starts an intent to install the extension at the given uri.
      *
      * @param uri The uri of the extension to install.
      */
     fun installApk(type: Type, downloadId: Long, uri: Uri) {
-        when (val installer = extensionInstaller.get()) {
+        var installer = extensionInstaller.get()
+        if (installPrivateExtension(type)) {
+            if (type is MediaType) {
+                try {
+                    val file = getDownloadFile(downloadId)
+                    if (file != null && ExtensionLoader.installPrivateExtensionFile(context, file, type)) {
+                        updateInstallStep(downloadId, InstallStep.Installed)
+                    } else {
+                        updateInstallStep(downloadId, InstallStep.Error)
+                    }
+                    file?.delete()
+                } catch (e: Exception) {
+                    Logger.log("Failed to install private extension: $e")
+                    updateInstallStep(downloadId, InstallStep.Error)
+                }
+                return
+            } else {
+                installer = BasePreferences.ExtensionInstaller.PACKAGEINSTALLER
+            }
+        }
+
+        when (installer) {
             BasePreferences.ExtensionInstaller.LEGACY -> {
                 val intent = Intent(context, ExtensionInstallActivity::class.java)
                     .setDataAndType(uri, APK_MIME)
@@ -187,25 +233,60 @@ class ExtensionInstaller(private val context: Context) {
     }
 
     /**
+     * True when the given extension type is installed into the app's private extension
+     * storage instead of going through the configured installer and the Android package
+     * installer.
+     */
+    private fun installPrivateExtension(type: Type) = when (type) {
+        MediaType.ANIME -> PrefManager.getVal<Boolean>(PrefName.InstallAnimeExtensionsPrivately)
+        MediaType.MANGA -> PrefManager.getVal<Boolean>(PrefName.InstallMangaExtensionsPrivately)
+        else -> false
+    }
+
+    /**
+     * True when the given extension type is installed privately.
+     */
+    private fun isPrivateInstallEnabled(type: MediaType?) = when (type) {
+        MediaType.ANIME -> PrefManager.getVal<Boolean>(PrefName.InstallAnimeExtensionsPrivately)
+        MediaType.MANGA -> PrefManager.getVal<Boolean>(PrefName.InstallMangaExtensionsPrivately)
+        else -> false
+    }
+
+    /**
      * Starts an intent to uninstall the extension by the given package name.
      *
      * @param pkgName The package name of the extension to uninstall
+     * @param type The type of the extension; anime and manga extensions in private mode are
+     * removed from the private extension storage instead of an installed application.
      */
-    fun uninstallApk(pkgName: String) {
-        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-            Intent(Intent.ACTION_DELETE).setData("package:$pkgName".toUri())
-        else
-            @Suppress("DEPRECATION")
-            Intent(Intent.ACTION_UNINSTALL_PACKAGE, "package:$pkgName".toUri())
+    fun uninstallApk(pkgName: String, type: MediaType? = null) {
+        val removePrivateExtension = isPrivateInstallEnabled(type) &&
+            ExtensionLoader.isPrivateExtensionInstalled(context, pkgName)
+        if (removePrivateExtension) {
+            ExtensionLoader.uninstallPrivateExtension(context, pkgName)
+            if (!context.isPackageInstalled(pkgName)) {
+                ExtensionInstallReceiver.notifyRemoved(context, pkgName)
+                return
+            }
+        }
+        if (context.isPackageInstalled(pkgName)) {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                Intent(Intent.ACTION_DELETE).setData("package:$pkgName".toUri())
+            else
+                @Suppress("DEPRECATION")
+                Intent(Intent.ACTION_UNINSTALL_PACKAGE, "package:$pkgName".toUri())
 
-        context.startActivity(intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } else {
+            ExtensionLoader.uninstallPrivateExtension(context, pkgName)
+            ExtensionInstallReceiver.notifyRemoved(context, pkgName)
+        }
     }
 
     /**
      * Sets the step of the installation of an extension.
      *
      * @param downloadId The id of the download.
-     * @param step New install step.
      */
     fun updateInstallStep(downloadId: Long, step: InstallStep) {
         downloadsRelay.call(downloadId to step)
@@ -267,21 +348,37 @@ class ExtensionInstaller(private val context: Context) {
             // Avoid events for downloads we didn't request
             if (id !in activeDownloads.values) return
 
-            val uri = downloadManager.getUriForDownloadedFile(id)
-
-            // Set next installation step
-            if (uri == null) {
-                Logger.log("Couldn't locate downloaded APK")
-                downloadsRelay.call(id to InstallStep.Error)
-                return
-            }
-
             val query = DownloadManager.Query().setFilterById(id)
             downloadManager.query(query).use { cursor ->
                 if (cursor.moveToFirst()) {
-                    val localUri = cursor.getString(
+                    val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                    if (status != DownloadManager.STATUS_SUCCESSFUL) {
+                        Logger.log("Download failed with status $status")
+                        downloadsRelay.call(id to InstallStep.Error)
+                        return
+                    }
+
+                    val localUriString = cursor.getString(
                         cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI),
-                    ).removePrefix(FILE_SCHEME)
+                    )
+                    val localFile = if (!localUriString.isNullOrEmpty()) {
+                        File(Uri.parse(localUriString).path ?: localUriString.removePrefix(FILE_SCHEME))
+                    } else {
+                        null
+                    }
+
+                    val fileUri = if (localFile != null && localFile.exists()) {
+                        localFile.getUriCompat(context)
+                    } else {
+                        downloadManager.getUriForDownloadedFile(id)
+                    }
+
+                    if (fileUri == null) {
+                        Logger.log("Couldn't locate downloaded APK")
+                        downloadsRelay.call(id to InstallStep.Error)
+                        return
+                    }
+
                     val type = MediaType.fromText(
                         cursor.getString(
                             cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_DESCRIPTION),
@@ -292,7 +389,7 @@ class ExtensionInstaller(private val context: Context) {
                         )
                     ) ?: return
 
-                    installApk(type, id, File(localUri).getUriCompat(context))
+                    installApk(type, id, fileUri)
                 }
             }
         }

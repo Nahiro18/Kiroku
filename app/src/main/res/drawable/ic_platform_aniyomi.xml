@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Aniyomi logo: a blue rounded square with a red play ring. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- Blue rounded square -->
+    <path
+        android:fillColor="#3E7FC9"
+        android:pathData="M12,2h24a10,10 0 0,1 10,10v24a10,10 0 0,1 -10,10h-24a10,10 0 0,1 -10,-10v-24a10,10 0 0,1 10,-10z" />
+
+    <!-- White disc -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M24,8a16,16 0 1,0 0.01,0z" />
+
+    <!-- Red ring -->
+    <path
+        android:fillColor="#C21A2C"
+        android:fillType="evenOdd"
+        android:pathData="M24,8a16,16 0 1,0 0.01,0zM24,11a13,13 0 1,0 0.01,0z" />
+
+    <!-- Black play triangle -->
+    <path
+        android:fillColor="#0B0B0B"
+        android:pathData="M20,16L34,24L20,32z" />
+</vector>
