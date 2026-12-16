@@ -15,6 +15,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.animation.AnticipateInterpolator
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.activity.addCallback
 import androidx.activity.viewModels
@@ -86,6 +87,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import androidx.compose.ui.unit.dp
 import ani.dantotsu.widgets.LiquidBottomTabs
 import ani.dantotsu.widgets.LiquidBottomTab
@@ -102,10 +109,12 @@ import ani.dantotsu.home.HomePageComposable
 import ani.dantotsu.home.MangaPageComposable
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch as coroutineLaunch
+import kotlinx.coroutines.isActive
 import tachiyomi.core.util.lang.launchIO
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Alignment
 import java.io.Serializable
 
@@ -249,17 +258,35 @@ class MainActivity : AppCompatActivity() {
                         }
 
                         var selectedIndex by remember { mutableIntStateOf(selectedOption) }
+                        var avatarUrl by remember { mutableStateOf(Anilist.avatar) }
+                        LaunchedEffect(Unit) {
+                            while (true) {
+                                avatarUrl = Anilist.avatar
+                                if (avatarUrl != null) break
+                                delay(1000)
+                            }
+                        }
                         LaunchedEffect(pagerState.currentPage) { selectedIndex = pagerState.currentPage }
 
                         LiquidBottomTabs(
                             selectedTabIndex = { selectedIndex },
                             onTabSelected = { index ->
-                                selectedIndex = index
-                                selectedOption = index
-                                coroutineScope.launch { pagerState.scrollToPage(index) }
+                                if (index < 3) {
+                                    selectedIndex = index
+                                    selectedOption = index
+                                    coroutineScope.launch { pagerState.scrollToPage(index) }
+                                } else {
+                                    selectedIndex = selectedOption
+                                    ContextCompat.startActivity(
+                                        this@MainActivity,
+                                        Intent(this@MainActivity, ProfileActivity::class.java)
+                                            .putExtra("userId", Anilist.userid),
+                                        null
+                                    )
+                                }
                             },
                             backdrop = backdrop,
-                            tabsCount = 3,
+                            tabsCount = 4,
                             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp, start = 24.dp, end = 24.dp).padding(12.dp)
                         ) {
                             LiquidBottomTab(onClick = { selectedIndex = 0; selectedOption = 0; coroutineScope.launch { pagerState.scrollToPage(0) } }) {
@@ -273,6 +300,30 @@ class MainActivity : AppCompatActivity() {
                             LiquidBottomTab(onClick = { selectedIndex = 2; selectedOption = 2; coroutineScope.launch { pagerState.scrollToPage(2) } }) {
                                 Icon(painterResource(R.drawable.ic_round_import_contacts_24), contentDescription = stringResource(R.string.manga))
                                 Text(stringResource(R.string.manga))
+                            }
+                            LiquidBottomTab(onClick = {
+                                selectedIndex = selectedOption
+                                ContextCompat.startActivity(
+                                    this@MainActivity,
+                                    Intent(this@MainActivity, ProfileActivity::class.java)
+                                        .putExtra("userId", Anilist.userid),
+                                    null
+                                )
+                            }) {
+                                if (avatarUrl != null) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(LocalContext.current)
+                                            .data(avatarUrl)
+                                            .crossfade(true)
+                                            .build(),
+                                        contentDescription = stringResource(R.string.profile),
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.size(24.dp).clip(CircleShape)
+                                    )
+                                } else {
+                                    Icon(painterResource(R.drawable.ic_round_person_24), contentDescription = stringResource(R.string.profile))
+                                }
+                                Text(stringResource(R.string.profile))
                             }
                         }
 
@@ -299,18 +350,57 @@ class MainActivity : AppCompatActivity() {
                     binding.includedNavbar.navHome,
                     binding.includedNavbar.navManga
                 )
+                val navIcons = listOf(
+                    binding.includedNavbar.navAnimeIcon,
+                    binding.includedNavbar.navHomeIcon,
+                    binding.includedNavbar.navMangaIcon
+                )
+                val navLabels = listOf(
+                    binding.includedNavbar.navAnimeLabel,
+                    binding.includedNavbar.navHomeLabel,
+                    binding.includedNavbar.navMangaLabel
+                )
+                val activeColor = ContextCompat.getColor(this, R.color.home_accent)
+                val inactiveColor = ContextCompat.getColor(this, R.color.home_nav_inactive)
 
                 fun selectTab(index: Int) {
                     selectedOption = index
                     mainViewPager.setCurrentItem(index, false)
                     navButtons.forEachIndexed { i, btn ->
-                        btn.alpha = if (i == index) 1.0f else 0.5f
+                        btn.setBackgroundResource(if (i == index) R.drawable.bg_nav_selected else 0)
+                    }
+                    navIcons.forEachIndexed { i, icon ->
+                        icon.setColorFilter(if (i == index) activeColor else inactiveColor)
+                    }
+                    navLabels.forEachIndexed { i, label ->
+                        label.setTextColor(if (i == index) activeColor else inactiveColor)
                     }
                 }
 
                 navButtons.forEachIndexed { i, btn ->
                     btn.setOnClickListener { selectTab(i) }
                 }
+                binding.includedNavbar.navProfile.setOnClickListener {
+                    ContextCompat.startActivity(
+                        this@MainActivity,
+                        Intent(this@MainActivity, ProfileActivity::class.java)
+                            .putExtra("userId", Anilist.userid),
+                        null
+                    )
+                }
+                binding.includedNavbar.navProfileIcon.scaleType = ImageView.ScaleType.CENTER_CROP
+                if (Anilist.avatar.isNullOrEmpty()) {
+                    binding.includedNavbar.navProfileIcon.setColorFilter(inactiveColor)
+                } else {
+                    binding.includedNavbar.navProfileIcon.colorFilter = null
+                    binding.includedNavbar.navProfileIcon.loadImage(Anilist.avatar)
+                }
+                binding.includedNavbar.navProfileLabel.setTextColor(inactiveColor)
+                val unreadNotifications = Anilist.unreadNotificationCount
+                val showRedDot = PrefManager.getVal<Boolean>(PrefName.ShowNotificationRedDot)
+                binding.includedNavbar.navProfileBadge.visibility =
+                    if (unreadNotifications > 0 && showRedDot) View.VISIBLE else View.GONE
+                binding.includedNavbar.navProfileBadge.text = unreadNotifications.toString()
                 selectTab(selectedOption)
             }
         }
@@ -363,8 +453,8 @@ class MainActivity : AppCompatActivity() {
                     val username = intent.extras?.getString("username")
                     if (username != null) {
                         val nameInt = username.toIntOrNull()
-                        if (nameInt != null) startActivity(Intent(this@MainActivity, ProfileActivity::class.java).putExtra("userId", nameInt))
-                        else startActivity(Intent(this@MainActivity, ProfileActivity::class.java).putExtra("username", username))
+                        if (nameInt != null) startActivity(Intent(this, ProfileActivity::class.java).putExtra("userId", nameInt))
+                        else startActivity(Intent(this, ProfileActivity::class.java).putExtra("username", username))
                     }
                 }
                 load = true
@@ -402,6 +492,26 @@ class MainActivity : AppCompatActivity() {
     override fun onRestart() {
         super.onRestart()
         window.navigationBarColor = ContextCompat.getColor(this, android.R.color.transparent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::binding.isInitialized) {
+            try {
+                binding.includedNavbar.navProfileIcon.scaleType = ImageView.ScaleType.CENTER_CROP
+                if (Anilist.avatar.isNullOrEmpty()) {
+                    binding.includedNavbar.navProfileIcon.setImageResource(R.drawable.ic_round_person_24)
+                    binding.includedNavbar.navProfileIcon.setColorFilter(
+                        ContextCompat.getColor(this, R.color.home_nav_inactive)
+                    )
+                } else {
+                    binding.includedNavbar.navProfileIcon.colorFilter = null
+                    binding.includedNavbar.navProfileIcon.loadImage(Anilist.avatar)
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
     }
 
     override fun onDestroy() {

@@ -206,60 +206,320 @@ class HomeFragment : Fragment() {
         //UserData
         binding.homeUserDataProgressBar.visibility = View.VISIBLE
         binding.homeUserDataContainer.visibility = View.GONE
-        fragment.initRecyclerView
-        model.loaded = true
-        model.setListImages()
-        model.setUserStatus()
-        model.loadContinueAnime()
-        model.loadContinueReading()
-        model.loadFavAnime()
-        model.loadPlannedAnime()
-        model.loadFavManga()
-        model.loadPlannedManga()
-        model.loadUserStatus()
-        model.loadRecommendation()
-        model.loadHelden()
-        model.empty.postValue(false)
-        containers.forEach {
-            it.visibility = View.VISIBLE
+        if (model.loaded) {
+            load()
         }
-        binding.homeDantotsuContainer.visibility = View.VISIBLE // false
-        binding.homeDantotsuIcon.setSafeOnClickListener {
-            (binding.homeDantotsuIcon.drawable as? Animatable)?.start()
-        }
-        binding.homeDantotsuContainer.startAnimation(setSlideUp())
-        binding.homeCacheLayoutContainer.visibility = View.VISIBLE
-        binding.homeCacheLayoutProgressBar.visibility = View.VISIBLE
-        binding.homeCacheEmpty.visibility = View.GONE
-        binding.homeCacheRecyclerView.visibility = View.GONE
-        binding.homeCacheRecyclerView.adapter =
-            MediaAdaptor(0, arrayOf().toLinedList(), requireActivity(), showCountdown = true)
-        binding.homeCacheRecyclerView.layoutManager = LinearLayoutManager(
-            requireContext(),
-            LinearLayoutManager.HORIZONTAL,
-            false
-        )
-        binding.homeCacheMore.setOnClickListener {
-            ContextCompat.startActivity(
-                requireContext(),
-                Intent(requireContext(), MediaListViewActivity::class.java)
-                    .putExtra("title", getString(R.string.cache)),
-                null
-            )
-        }
-        binding.homeCachetitle.visibility = View.VISIBLE
-        binding.homeCacheListForEachIndexed { i, container ->
-            if (i == 0) {
-                container.visibility = View.VISIIBLE
-                container.startAnimation(setSlideIn())
-            } else {
-                container.visibility = View.GONE
+        //List Images
+        model.getListImages().observe(viewLifecycleOwner) {
+            if (it.isNotEmpty()) {
+                binding.homeAnimeListImage.loadImage(it[0] ?: "https://bit.ly/31bsIHq")
+                binding.homeMangaListImage.loadImage(it[1] ?: "https://bit.ly/2ZGfcuG")
             }
         }
 
-        binding.homeDantotsuContainer.startAnimation(setSlideUp())
-        binding.homeDantotsuIcon.setOnClickListener {
-            (currContext() as? androidx.appcompat.app.AppCompatActivity).finish()
+        //Function For Recycler Views
+        fun initRecyclerView(
+            mode: LiveData<ArrayList<Media>>,
+            container: View,
+            recyclerView: RecyclerView,
+            progress: View,
+            empty: View,
+            title: View,
+            more: View,
+            string: String
+        ) {
+            container.visibility = View.VISIBLE
+            progress.visibility = View.VISIBLE
+            recyclerView.visibility = View.GONE
+            empty.visibility = View.GONE
+            title.visibility = View.INVISIBLE
+            more.visibility = View.INVISIBLE
+
+            mode.observe(viewLifecycleOwner) {
+                recyclerView.visibility = View.GONE
+                empty.visibility = View.GONE
+                if (it != null) {
+                    if (it.isNotEmpty()) {
+                        recyclerView.adapter = MediaAdaptor(0, it, requireActivity(), showCountdown = true)
+                        recyclerView.layoutManager = LinearLayoutManager(
+                            requireContext(),
+                            LinearLayoutManager.HORIZONTAL,
+                            false
+                        )
+                        more.setOnClickListener { i ->
+                            MediaListViewActivity.passedMedia = it
+                            ContextCompat.startActivity(
+                                i.context, Intent(i.context, MediaListViewActivity::class.java)
+                                    .putExtra("title", string),
+                                null
+                            )
+                        }
+                        recyclerView.visibility = View.VISIBLE
+                        recyclerView.layoutAnimation =
+                            LayoutAnimationController(setSlideIn(), 0.25f)
+
+                    } else {
+                        empty.visibility = View.VISIBLE
+                    }
+                    more.visibility = View.VISIBLE
+                    title.visibility = View.VISIBLE
+                    more.startAnimation(setSlideUp())
+                    title.startAnimation(setSlideUp())
+                    progress.visibility = View.GONE
+                }
+            }
+
+        }
+
+        // Recycler Views
+        initRecyclerView(
+            model.getAnimeContinue(),
+            binding.homeContinueWatchingContainer,
+            binding.homeWatchingRecyclerView,
+            binding.homeWatchingProgressBar,
+            binding.homeWatchingEmpty,
+            binding.homeContinueWatch,
+            binding.homeContinueWatchMore,
+            getString(R.string.continue_watching)
+        )
+        binding.homeWatchingBrowseButton.setOnClickListener {
+            bottomBar?.selectTabAt(0)
+        }
+
+        initRecyclerView(
+            model.getAnimeFav(),
+            binding.homeFavAnimeContainer,
+            binding.homeFavAnimeRecyclerView,
+            binding.homeFavAnimeProgressBar,
+            binding.homeFavAnimeEmpty,
+            binding.homeFavAnime,
+            binding.homeFavAnimeMore,
+            getString(R.string.fav_anime)
+        )
+
+        initRecyclerView(
+            model.getAnimePlanned(),
+            binding.homePlannedAnimeContainer,
+            binding.homePlannedAnimeRecyclerView,
+            binding.homePlannedAnimeProgressBar,
+            binding.homePlannedAnimeEmpty,
+            binding.homePlannedAnime,
+            binding.homePlannedAnimeMore,
+            getString(R.string.planned_anime)
+        )
+        binding.homePlannedAnimeBrowseButton.setOnClickListener {
+            bottomBar?.selectTabAt(0)
+        }
+
+        initRecyclerView(
+            model.getMangaContinue(),
+            binding.homeContinueReadingContainer,
+            binding.homeReadingRecyclerView,
+            binding.homeReadingProgressBar,
+            binding.homeReadingEmpty,
+            binding.homeContinueRead,
+            binding.homeContinueReadMore,
+            getString(R.string.continue_reading)
+        )
+        binding.homeReadingBrowseButton.setOnClickListener {
+            bottomBar?.selectTabAt(2)
+        }
+
+        initRecyclerView(
+            model.getMangaFav(),
+            binding.homeFavMangaContainer,
+            binding.homeFavMangaRecyclerView,
+            binding.homeFavMangaProgressBar,
+            binding.homeFavMangaEmpty,
+            binding.homeFavManga,
+            binding.homeFavMangaMore,
+            getString(R.string.fav_manga)
+        )
+
+        initRecyclerView(
+            model.getMangaPlanned(),
+            binding.homePlannedMangaContainer,
+            binding.homePlannedMangaRecyclerView,
+            binding.homePlannedMangaProgressBar,
+            binding.homePlannedMangaEmpty,
+            binding.homePlannedManga,
+            binding.homePlannedMangaMore,
+            getString(R.string.planned_manga)
+        )
+        binding.homePlannedMangaBrowseButton.setOnClickListener {
+            bottomBar?.selectTabAt(2)
+        }
+
+        initRecyclerView(
+            model.getRecommendation(),
+            binding.homeRecommendedContainer,
+            binding.homeRecommendedRecyclerView,
+            binding.homeRecommendedProgressBar,
+            binding.homeRecommendedEmpty,
+            binding.homeRecommended,
+            binding.homeRecommendedMore,
+            getString(R.string.recommended)
+        )
+        binding.homeUserStatusContainer.visibility = View.VISIBLE
+        binding.homeUserStatusProgressBar.visibility = View.VISIBLE
+        binding.homeUserStatusRecyclerView.visibility = View.GONE
+        model.getUserStatus().observe(viewLifecycleOwner) {
+            binding.homeUserStatusRecyclerView.visibility = View.GONE
+            if (it != null) {
+                if (it.isNotEmpty()) {
+                    PrefManager.getLiveVal(PrefName.RefreshStatus, false).apply {
+                        asLiveBool()
+                        observe(viewLifecycleOwner) { _ ->
+                            binding.homeUserStatusRecyclerView.adapter = UserStatusAdapter(it)
+                        }
+                    }
+                    binding.homeUserStatusRecyclerView.layoutManager = LinearLayoutManager(
+                        requireContext(),
+                        LinearLayoutManager.HORIZONTAL,
+                        false
+                    )
+                    binding.homeUserStatusRecyclerView.visibility = View.VISIBLE
+                    binding.homeUserStatusRecyclerView.layoutAnimation =
+                        LayoutAnimationController(setSlideIn(), 0.25f)
+
+                } else {
+                    binding.homeUserStatusContainer.visibility = View.GONE
+                }
+                binding.homeUserStatusProgressBar.visibility = View.GONE
+            }
+
+        }
+        binding.homeHiddenItemsContainer.visibility = View.GONE
+        model.getHidden().observe(viewLifecycleOwner) {
+            if (it != null) {
+                if (it.isNotEmpty()) {
+                    binding.homeHiddenItemsRecyclerView.adapter =
+                        MediaAdaptor(0, it, requireActivity(), showCountdown = true)
+                    binding.homeHiddenItemsRecyclerView.layoutManager = LinearLayoutManager(
+                        requireContext(),
+                        LinearLayoutManager.HORIZONTAL,
+                        false
+                    )
+                    binding.homeContinueWatch.setOnLongClickListener {
+                        binding.homeHiddenItemsContainer.visibility = View.VISIBLE
+                        binding.homeHiddenItemsRecyclerView.layoutAnimation =
+                            LayoutAnimationController(setSlideIn(), 0.25f)
+                        true
+                    }
+                    binding.homeHiddenItemsMore.setSafeOnClickListener { _ ->
+                        MediaListViewActivity.passedMedia = it
+                        ContextCompat.startActivity(
+                            requireActivity(),
+                            Intent(requireActivity(), MediaListViewActivity::class.java)
+                                .putExtra("title", getString(R.string.hidden)),
+                            null
+                        )
+                    }
+                    binding.homeHiddenItemsTitle.setOnLongClickListener {
+                        binding.homeHiddenItemsContainer.visibility = View.GONE
+                        true
+                    }
+                } else {
+                    binding.homeContinueWatch.setOnLongClickListener {
+                        snackString(getString(R.string.no_hidden_items))
+                        true
+                    }
+                }
+            } else {
+                binding.homeContinueWatch.setOnLongClickListener {
+                    snackString(getString(R.string.no_hidden_items))
+                    true
+                }
+            }
+        }
+
+        model.empty.observe(viewLifecycleOwner)
+        {
+            binding.homeDantotsuContainer.visibility = if (it == true) View.VISIBLE else View.GONE
+            (binding.homeDantotsuIcon.drawable as? Animatable)?.start()
+            binding.homeDantotsuContainer.startAnimation(setSlideUp())
+            binding.homeDantotsuIcon.setSafeOnClickListener {
+                (binding.homeDantotsuIcon.drawable as? Animatable)?.start()
+            }
+        }
+
+
+        val array = arrayOf(
+            "AnimeContinue",
+            "AnimeFav",
+            "AnimePlanned",
+            "MangaContinue",
+            "MangaFav",
+            "MangaPlanned",
+            "Recommendation",
+            "UserStatus",
+        )
+
+        val containers = arrayOf(
+            binding.homeContinueWatchingContainer,
+            binding.homeFavAnimeContainer,
+            binding.homePlannedAnimeContainer,
+            binding.homeContinueReadingContainer,
+            binding.homeFavMangaContainer,
+            binding.homePlannedMangaContainer,
+            binding.homeRecommendedContainer,
+            binding.homeUserStatusContainer,
+        )
+
+        var running = false
+        val live = Refresh.activity.getOrPut(1) { MutableLiveData(true) }
+        live.observe(viewLifecycleOwner) { shouldRefresh ->
+            if (!running && shouldRefresh) {
+                running = true
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        // Get user data first
+                        Anilist.userid =
+                            PrefManager.getNullableVal<String>(PrefName.AnilistUserId, null)
+                                ?.toIntOrNull()
+                        if (Anilist.userid == null) {
+                            withContext(Dispatchers.Main) {
+                                getUserId(requireContext()) {
+                                    load()
+                                }
+                            }
+                        } else {
+                            getUserId(requireContext()) {
+                                load()
+                            }
+                        }
+                        model.loaded = true
+                        model.setListImages()
+                    }
+
+                    var empty = true
+                    val homeLayoutShow: List<Boolean> = PrefManager.getVal(PrefName.HomeLayout)
+
+                    withContext(Dispatchers.Main) {
+                        homeLayoutShow.indices.forEach { i ->
+                            if (homeLayoutShow.elementAt(i)) {
+                                empty = false
+                            } else {
+                                containers[i].visibility = View.GONE
+                            }
+                        }
+                    }
+
+                    val initHomePage = async(Dispatchers.IO) { model.initHomePage() }
+                    val initUserStatus = async(Dispatchers.IO) { model.initUserStatus() }
+                    initHomePage.await()
+                    initUserStatus.await()
+
+                    withContext(Dispatchers.Main) {
+                        model.empty.postValue(empty)
+                        binding.homeHiddenItemsContainer.visibility = View.GONE
+                    }
+
+                    live.postValue(false)
+                    _binding?.homeRefresh?.isRefreshing = false
+                    running = false
+                }
+            }
         }
     }
 
@@ -267,7 +527,7 @@ class HomeFragment : Fragment() {
         val unread = Anilist.unreadNotificationCount
         val show = unread > 0 && PrefManager.getVal<Boolean>(PrefName.ShowNotificationRedDot)
         _binding?.let { b ->
-            b.homeNotificationCount.visibility = if (show) View.VISIBLEE else View.GONE
+            b.homeNotificationCount.visibility = if (show) View.VISIBLE else View.GONE
             b.homeNotificationCount.text = unread.toString()
             b.homeNotificationBadge.visibility = if (show) View.VISIBLE else View.GONE
             b.homeNotificationBadge.text = unread.toString()
