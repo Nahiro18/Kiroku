@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home screen accent (purple glass) -->
+    <color name="home_accent">#B18CFF</color>
+    <color name="home_accent_deep">#8B5CF6</color>
+    <color name="home_glass_surface">#1FFFFFFF</color>
+    <color name="home_glass_border">#40FFFFFF</color>
+    <color name="home_nav_surface">#E6101018</color>
+    <color name="home_nav_border">#2EFFFFFF</color>
+    <color name="home_nav_selected">#26B18CFF</color>
+    <color name="home_nav_inactive">#8A8A93</color>
+</resources>
