@@ -191,7 +191,7 @@ class MainActivity : AppCompatActivity() {
                 val splash = SplashScreenBinding.inflate(layoutInflater)
                 binding.root.addView(splash.root)
                 (splash.splashImage.drawable as? Animatable)?.start()
-                delay(1200)
+                delay(650)
                 ObjectAnimator.ofFloat(splash.root, View.TRANSLATION_Y, 0f, -splash.root.height.toFloat()).apply {
                     interpolator = AnticipateInterpolator()
                     duration = 200L
@@ -243,6 +243,7 @@ class MainActivity : AppCompatActivity() {
                     val pagerState = rememberPagerState(initialPage = selectedOption, pageCount = { 3 })
                     val coroutineScope = rememberCoroutineScope()
                     val backdrop = rememberLayerBackdrop()
+                    val localContext = LocalContext.current
 
                     LaunchedEffect(pagerState.currentPage) {
                         if (selectedOption != pagerState.currentPage) selectedOption = pagerState.currentPage
@@ -278,8 +279,8 @@ class MainActivity : AppCompatActivity() {
                                 } else {
                                     selectedIndex = selectedOption
                                     ContextCompat.startActivity(
-                                        this@MainActivity,
-                                        Intent(this@MainActivity, ProfileActivity::class.java)
+                                        localContext,
+                                        Intent(localContext, ProfileActivity::class.java)
                                             .putExtra("userId", Anilist.userid),
                                         null
                                     )
@@ -304,8 +305,8 @@ class MainActivity : AppCompatActivity() {
                             LiquidBottomTab(onClick = {
                                 selectedIndex = selectedOption
                                 ContextCompat.startActivity(
-                                    this@MainActivity,
-                                    Intent(this@MainActivity, ProfileActivity::class.java)
+                                    localContext,
+                                    Intent(localContext, ProfileActivity::class.java)
                                         .putExtra("userId", Anilist.userid),
                                     null
                                 )
@@ -432,29 +433,30 @@ class MainActivity : AppCompatActivity() {
         } else {
             val model: AnilistHomeViewModel by viewModels()
             if (!load && !launched) {
+                val activity = this
                 scope.launch(Dispatchers.IO) {
-                    model.loadMain(this@MainActivity)
-                    val id = intent.extras?.getInt("mediaId", 0)
-                    val isMAL = intent.extras?.getBoolean("mal") ?: false
-                    val cont = intent.extras?.getBoolean("continue") ?: false
+                    model.loadMain(activity)
+                    val id = activity.intent.extras?.getInt("mediaId", 0)
+                    val isMAL = activity.intent.extras?.getBoolean("mal") ?: false
+                    val cont = activity.intent.extras?.getBoolean("continue") ?: false
                     if (id != null && id != 0) {
                         try {
                             val media = withContext(Dispatchers.IO) { Anilist.query.getMedia(id, isMAL) }
                             if (media != null) {
                                 media.cameFromContinue = cont
-                                startActivity(Intent(this@MainActivity, MediaDetailsActivity::class.java).putExtra("media", media as Serializable))
+                                activity.startActivity(Intent(activity, MediaDetailsActivity::class.java).putExtra("media", media as Serializable))
                             } else {
-                                withContext(Dispatchers.Main) { snackString(this@MainActivity.getString(R.string.anilist_not_found)) }
+                                withContext(Dispatchers.Main) { snackString(activity.getString(R.string.anilist_not_found)) }
                             }
                         } catch (e: Exception) {
                             withContext(Dispatchers.Main) { snackString("Failed to load media: ${e.message}") }
                         }
                     }
-                    val username = intent.extras?.getString("username")
+                    val username = activity.intent.extras?.getString("username")
                     if (username != null) {
                         val nameInt = username.toIntOrNull()
-                        if (nameInt != null) startActivity(Intent(this, ProfileActivity::class.java).putExtra("userId", nameInt))
-                        else startActivity(Intent(this, ProfileActivity::class.java).putExtra("username", username))
+                        if (nameInt != null) activity.startActivity(Intent(activity, ProfileActivity::class.java).putExtra("userId", nameInt))
+                        else activity.startActivity(Intent(activity, ProfileActivity::class.java).putExtra("username", username))
                     }
                 }
                 load = true
