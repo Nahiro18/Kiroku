@@ -9,11 +9,15 @@ import android.view.ViewGroup
 import android.widget.AutoCompleteTextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.isGone
+import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.Fragment
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.ViewPager2
 import ani.dantotsu.R
+import ani.dantotsu.cloudstream.CloudstreamExtensionManager
+import ani.dantotsu.cloudstream.ExtensionPlatform
 import ani.dantotsu.databinding.ActivityExtensionsBinding
 import ani.dantotsu.initActivity
 import ani.dantotsu.media.MediaType
@@ -32,6 +36,11 @@ import java.util.Locale
 
 class ExtensionsActivity : AppCompatActivity() {
     lateinit var binding: ActivityExtensionsBinding
+
+    private var platform: ExtensionPlatform = ExtensionPlatform.ANIYOMI
+    private var aniyomiAdapter: FragmentStateAdapter? = null
+    private var cloudstreamAdapter: FragmentStateAdapter? = null
+    private var tabMediator: TabLayoutMediator? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,6 +66,24 @@ class ExtensionsActivity : AppCompatActivity() {
             bottomMargin = statusBarHeight + navBarHeight
         }
 
+        CloudstreamExtensionManager.init(this)
+        platform = ExtensionPlatform.fromId(
+            PrefManager.getVal<String>(PrefName.ExtensionPlatform),
+        )
+
+        supportFragmentManager.addOnBackStackChangedListener {
+            val hasPrefFragment = supportFragmentManager.findFragmentById(R.id.fragmentExtensionsContainer) != null
+            findViewById<ViewPager2>(R.id.viewPager).isVisible = !hasPrefFragment
+            findViewById<TabLayout>(R.id.tabLayout).isVisible = !hasPrefFragment
+            findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.searchView).isVisible = !hasPrefFragment
+            binding.languageselect.isVisible = !hasPrefFragment
+            binding.extensionsPlatformLogo.isVisible = !hasPrefFragment
+            findViewById<android.widget.FrameLayout>(R.id.fragmentExtensionsContainer).isGone = !hasPrefFragment
+            if (!hasPrefFragment) {
+                findViewById<android.widget.TextView>(R.id.extensions).text = getString(R.string.extensions)
+            }
+        }
+
         binding.testButton.setOnClickListener {
             ContextCompat.startActivity(
                 this,
@@ -69,7 +96,7 @@ class ExtensionsActivity : AppCompatActivity() {
         val viewPager = findViewById<ViewPager2>(R.id.viewPager)
         viewPager.offscreenPageLimit = 1
 
-        viewPager.adapter = object : FragmentStateAdapter(this) {
+        aniyomiAdapter = object : FragmentStateAdapter(this) {
             override fun getItemCount(): Int = 6
 
             override fun createFragment(position: Int): Fragment {
@@ -83,8 +110,16 @@ class ExtensionsActivity : AppCompatActivity() {
                     else -> AnimeExtensionsFragment()
                 }
             }
-
         }
+        cloudstreamAdapter = object : FragmentStateAdapter(this) {
+            override fun getItemCount(): Int = 2
+
+            override fun createFragment(position: Int): Fragment =
+                if (position == 0) CloudstreamInstalledFragment() else CloudstreamExtensionsFragment()
+        }
+
+        viewPager.adapter =
+            if (platform == ExtensionPlatform.CLOUDSTREAM) cloudstreamAdapter else aniyomiAdapter
 
         val searchView: AutoCompleteTextView = findViewById(R.id.searchViewText)
 
@@ -101,14 +136,21 @@ class ExtensionsActivity : AppCompatActivity() {
                         height = ViewGroup.LayoutParams.MATCH_PARENT
                     }
 
-                    if (tab.text?.contains("Anime") == true) {
-                        generateRepositoryButton(MediaType.ANIME)
-                    }
-                    if (tab.text?.contains("Manga") == true) {
-                        generateRepositoryButton(MediaType.MANGA)
-                    }
-                    if (tab.text?.contains("Novels") == true) {
-                        generateRepositoryButton(MediaType.NOVEL)
+                    if (platform == ExtensionPlatform.CLOUDSTREAM) {
+                        binding.openSettingsButton.setOnClickListener {
+                            CloudstreamRepositoriesBottomSheet()
+                                .show(supportFragmentManager, "cloudstream_repos")
+                        }
+                    } else {
+                        if (tab.text?.contains("Anime") == true) {
+                            generateRepositoryButton(MediaType.ANIME)
+                        }
+                        if (tab.text?.contains("Manga") == true) {
+                            generateRepositoryButton(MediaType.MANGA)
+                        }
+                        if (tab.text?.contains("Novels") == true) {
+                            generateRepositoryButton(MediaType.NOVEL)
+                        }
                     }
                 }
 
@@ -123,23 +165,21 @@ class ExtensionsActivity : AppCompatActivity() {
                     viewPager.updateLayoutParams<ViewGroup.LayoutParams> {
                         height = ViewGroup.LayoutParams.MATCH_PARENT
                     }
-                    // Do nothing
                 }
             }
         )
 
-        TabLayoutMediator(tabLayout, viewPager) { tab, position ->
-            tab.text = when (position) {
-                0 -> "Installed Anime"
-                1 -> "Available Anime"
-                2 -> "Installed Manga"
-                3 -> "Available Manga"
-                4 -> "Installed Novels"
-                5 -> "Available Novels"
-                else -> null
+        attachTabs(viewPager, tabLayout)
+        viewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) {
+                if (platform == ExtensionPlatform.CLOUDSTREAM) {
+                    binding.openSettingsButton.setOnClickListener {
+                        CloudstreamRepositoriesBottomSheet()
+                            .show(supportFragmentManager, "cloudstream_repos")
+                    }
+                }
             }
-        }.attach()
-
+        })
 
         searchView.addTextChangedListener(object : TextWatcher {
             override fun afterTextChanged(s: Editable?) {
@@ -187,6 +227,70 @@ class ExtensionsActivity : AppCompatActivity() {
             topMargin = statusBarHeight
             bottomMargin = navBarHeight
         }
+
+        binding.extensionsPlatformLogo.setOnClickListener {
+            ExtensionPlatformPicker.show(this, platform) { picked -> switchPlatform(picked) }
+        }
+
+        updatePlatformLogo()
+        if (platform == ExtensionPlatform.CLOUDSTREAM) {
+            binding.openSettingsButton.setOnClickListener {
+                CloudstreamRepositoriesBottomSheet()
+                    .show(supportFragmentManager, "cloudstream_repos")
+            }
+        }
+    }
+
+    private fun attachTabs(viewPager: ViewPager2, tabLayout: TabLayout) {
+        tabMediator?.detach()
+        tabMediator = TabLayoutMediator(tabLayout, viewPager) { tab, position ->
+            tab.text = tabLabel(position)
+        }.also { it.attach() }
+    }
+
+    private fun tabLabel(position: Int): String? =
+        if (platform == ExtensionPlatform.CLOUDSTREAM) {
+            when (position) {
+                0 -> "Installed"
+                1 -> "Available"
+                else -> null
+            }
+        } else {
+            when (position) {
+                0 -> "Installed Anime"
+                1 -> "Available Anime"
+                2 -> "Installed Manga"
+                3 -> "Available Manga"
+                4 -> "Installed Novels"
+                5 -> "Available Novels"
+                else -> null
+            }
+        }
+
+    private fun updatePlatformLogo() {
+        val cloud = platform == ExtensionPlatform.CLOUDSTREAM
+        binding.extensionsPlatformLogo.setImageResource(
+            if (cloud) R.drawable.ic_platform_cloudstream else R.drawable.ic_platform_aniyomi
+        )
+    }
+
+    private fun switchPlatform(picked: ExtensionPlatform) {
+        if (picked == platform) return
+        platform = picked
+        PrefManager.setVal(PrefName.ExtensionPlatform, picked.id)
+        val viewPager = binding.viewPager
+        viewPager.adapter =
+            if (platform == ExtensionPlatform.CLOUDSTREAM) cloudstreamAdapter else aniyomiAdapter
+        attachTabs(viewPager, binding.tabLayout)
+        updatePlatformLogo()
+        binding.languageselect.isVisible = !(binding.tabLayout.getTabAt(0)?.text?.contains("Installed") == true)
+        if (platform == ExtensionPlatform.CLOUDSTREAM) {
+            binding.openSettingsButton.setOnClickListener {
+                CloudstreamRepositoriesBottomSheet()
+                    .show(supportFragmentManager, "cloudstream_repos")
+            }
+        }
+        viewPager.setCurrentItem(0, false)
     }
 
     private fun generateRepositoryButton(type: MediaType) {

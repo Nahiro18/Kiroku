@@ -1,8 +1,10 @@
 package eu.kanade.tachiyomi.extension.util
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.graphics.drawable.Drawable
 import android.os.Build
 import androidx.core.content.pm.PackageInfoCompat
 import ani.dantotsu.connections.crashlytics.CrashlyticsInterface
@@ -30,6 +32,9 @@ import kotlinx.coroutines.runBlocking
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
+import java.io.File
+import java.nio.file.FileAlreadyExistsException
+import java.nio.file.NoSuchFileException
 import java.util.Locale
 
 /**
@@ -62,7 +67,7 @@ internal object ExtensionLoader {
     private const val XX_METADATA_HAS_README = ".hasReadme"
     private const val XX_METADATA_HAS_CHANGELOG = ".hasChangelog"
     const val ANIME_LIB_VERSION_MIN = 12
-    const val ANIME_LIB_VERSION_MAX = 15
+    const val ANIME_LIB_VERSION_MAX = 16
 
     const val MANGA_LIB_VERSION_MIN = 1.2
     const val MANGA_LIB_VERSION_MAX = 1.6
@@ -72,6 +77,161 @@ internal object ExtensionLoader {
             @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES or
             (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
                 PackageManager.GET_SIGNING_CERTIFICATES else 0)
+
+    private const val PRIVATE_EXTENSION_EXTENSION = "ext"
+
+    private fun getPrivateExtensionDir(context: Context) = File(context.filesDir, "exts")
+
+    private fun File.copyAndSetReadOnlyTo(target: File): File {
+        if (!this.exists()) {
+            throw NoSuchFileException(file = this, reason = "The source file doesn't exist.")
+        }
+        if (target.exists() && !target.delete()) {
+            throw FileAlreadyExistsException(
+                file = this,
+                other = target,
+                reason = "Tried to overwrite the destination, but failed to delete it.",
+            )
+        }
+        target.parentFile?.mkdirs()
+        this.inputStream().use { input ->
+            target.outputStream().use { output ->
+                target.setReadOnly()
+                input.copyTo(output)
+            }
+        }
+        return target
+    }
+
+    private fun getPackageArchiveInfoSafe(pkgManager: PackageManager, apkPath: String): PackageInfo? =
+        try {
+            pkgManager.getPackageArchiveInfo(apkPath, PACKAGE_FLAGS)
+        } catch (e: Exception) {
+            Logger.log(e)
+            null
+        }
+
+    private fun privateExtensionPackages(context: Context, type: MediaType): List<PackageInfo> =
+        getPrivateExtensionDir(context).listFiles()
+            ?.filter { it.isFile && it.extension == PRIVATE_EXTENSION_EXTENSION }
+            ?.mapNotNull { file ->
+                if (file.canWrite()) file.setReadOnly()
+                getPackageArchiveInfoSafe(context.packageManager, file.absolutePath)?.apply {
+                    applicationInfo?.fixBasePaths(file.absolutePath)
+                }
+            }
+            ?.filter { isPackageAnExtension(type, it) }
+            .orEmpty()
+
+    private fun selectExtensionPackage(shared: PackageInfo?, private: PackageInfo?): PackageInfo? {
+        if (shared == null) return private
+        if (private == null) return shared
+        return if (PackageInfoCompat.getLongVersionCode(shared) >=
+            PackageInfoCompat.getLongVersionCode(private)
+        ) shared else private
+    }
+
+    private fun privateExtensionPackageInfo(context: Context, pkgName: String, type: MediaType): PackageInfo? {
+        val file = File(getPrivateExtensionDir(context), "$pkgName.$PRIVATE_EXTENSION_EXTENSION")
+        if (!file.isFile) return null
+        return getPackageArchiveInfoSafe(context.packageManager, file.absolutePath)?.apply {
+            applicationInfo?.fixBasePaths(file.absolutePath)
+        }?.takeIf { isPackageAnExtension(type, it) }
+    }
+
+    fun installPrivateExtensionFile(context: Context, file: File, type: MediaType): Boolean {
+        val extension = getPackageArchiveInfoSafe(context.packageManager, file.absolutePath)
+            ?.takeIf { isPackageAnExtension(type, it) } ?: return false
+        val current = privateExtensionPackageInfo(context, extension.packageName, type)
+
+        if (current != null) {
+            if (PackageInfoCompat.getLongVersionCode(extension) <
+                PackageInfoCompat.getLongVersionCode(current)
+            ) {
+                Logger.log("Installed extension version is higher. Downgrading is not allowed.")
+                return false
+            }
+            val extensionSignatures = getSignatures(extension)
+            val currentSignatures = getSignatures(current)
+            if (extensionSignatures.isNullOrEmpty() || currentSignatures.isNullOrEmpty() ||
+                !extensionSignatures.containsAll(currentSignatures)
+            ) {
+                Logger.log("Installed extension signature does not match.")
+                return false
+            }
+        }
+
+        val target = File(
+            getPrivateExtensionDir(context),
+            "${extension.packageName}.$PRIVATE_EXTENSION_EXTENSION",
+        )
+        return try {
+            target.delete()
+            file.copyAndSetReadOnlyTo(target)
+            if (current != null) {
+                ExtensionInstallReceiver.notifyReplaced(context, extension.packageName)
+            } else {
+                ExtensionInstallReceiver.notifyAdded(context, extension.packageName)
+            }
+            true
+        } catch (e: Exception) {
+            Logger.log("Failed to install private extension: $e")
+            false
+        }
+    }
+
+    fun uninstallPrivateExtension(context: Context, pkgName: String) {
+        val file = File(getPrivateExtensionDir(context), "$pkgName.$PRIVATE_EXTENSION_EXTENSION")
+        if (file.exists()) {
+            file.delete()
+        }
+    }
+
+    fun isPrivateExtensionInstalled(context: Context, pkgName: String): Boolean =
+        File(getPrivateExtensionDir(context), "$pkgName.$PRIVATE_EXTENSION_EXTENSION").isFile
+
+    private fun getSignatures(pkgInfo: PackageInfo): List<String>? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = pkgInfo.signingInfo ?: return null
+            if (signingInfo.hasMultipleSigners()) {
+                signingInfo.apkContentsSigners
+            } else {
+                signingInfo.signingCertificateHistory
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            pkgInfo.signatures
+        }
+            ?.map { Hash.sha256(it.toByteArray()) }
+            ?.toList()
+    }
+
+    private fun ApplicationInfo.fixBasePaths(apkPath: String) {
+        if (sourceDir == null) sourceDir = apkPath
+        if (publicSourceDir == null) publicSourceDir = apkPath
+    }
+
+    /**
+     * Reads the launcher icon of an extension. A private extension is not installed as a
+     * package, so its icon must come from the APK itself; the package manager then answers
+     * with the app's own icon, which is why the extension rows looked blank before.
+     */
+    private fun loadExtensionIcon(
+        context: Context,
+        appInfo: ApplicationInfo,
+        pkgName: String,
+        isPrivate: Boolean,
+    ): Drawable? {
+        val pkgManager = context.packageManager
+        if (!isPrivate) {
+            runCatching { pkgManager.getApplicationIcon(pkgName) }.getOrNull()?.let { return it }
+        }
+        return runCatching { appInfo.loadIcon(pkgManager) }.getOrNull()
+            ?: runCatching {
+                if (appInfo.icon == 0) return@runCatching null
+                pkgManager.getResourcesForApplication(appInfo).getDrawable(appInfo.icon, null)
+            }.getOrNull()
+    }
 
     /**
      * Return a list of all the installed extensions initialized concurrently.
@@ -88,14 +248,26 @@ internal object ExtensionLoader {
             pkgManager.getInstalledPackages(PACKAGE_FLAGS)
         }
 
-        val extPkgs = installedPkgs.filter { isPackageAnExtension(MediaType.ANIME, it) }
+        val sharedExtPkgs = installedPkgs.filter { isPackageAnExtension(MediaType.ANIME, it) }
+        val privateExtPkgs = privateExtensionPackages(context, MediaType.ANIME)
+
+        val extPkgs = (sharedExtPkgs + privateExtPkgs)
+            .distinctBy { it.packageName }
+            .mapNotNull { pkg ->
+                val isPrivate = privateExtPkgs.any { it.packageName == pkg.packageName }
+                val selected = selectExtensionPackage(
+                    sharedExtPkgs.firstOrNull { it.packageName == pkg.packageName },
+                    privateExtPkgs.firstOrNull { it.packageName == pkg.packageName },
+                ) ?: pkg
+                selected to isPrivate
+            }
 
         if (extPkgs.isEmpty()) return emptyList()
 
         // Load each extension concurrently and wait for completion
         return runBlocking {
-            val deferred = extPkgs.map {
-                async { loadAnimeExtension(context, it.packageName, it) }
+            val deferred = extPkgs.map { (pkgInfo, isPrivate) ->
+                async { loadAnimeExtension(context, pkgInfo.packageName, pkgInfo, isPrivate) }
             }
             deferred.map { it.await() }
         }
@@ -110,14 +282,26 @@ internal object ExtensionLoader {
             pkgManager.getInstalledPackages(PACKAGE_FLAGS)
         }
 
-        val extPkgs = installedPkgs.filter { isPackageAnExtension(MediaType.MANGA, it) }
+        val sharedExtPkgs = installedPkgs.filter { isPackageAnExtension(MediaType.MANGA, it) }
+        val privateExtPkgs = privateExtensionPackages(context, MediaType.MANGA)
+
+        val extPkgs = (sharedExtPkgs + privateExtPkgs)
+            .distinctBy { it.packageName }
+            .mapNotNull { pkg ->
+                val isPrivate = privateExtPkgs.any { it.packageName == pkg.packageName }
+                val selected = selectExtensionPackage(
+                    sharedExtPkgs.firstOrNull { it.packageName == pkg.packageName },
+                    privateExtPkgs.firstOrNull { it.packageName == pkg.packageName },
+                ) ?: pkg
+                selected to isPrivate
+            }
 
         if (extPkgs.isEmpty()) return emptyList()
 
         // Load each extension concurrently and wait for completion
         return runBlocking {
-            val deferred = extPkgs.map {
-                async { loadMangaExtension(context, it.packageName, it) }
+            val deferred = extPkgs.map { (pkgInfo, isPrivate) ->
+                async { loadMangaExtension(context, pkgInfo.packageName, pkgInfo, isPrivate) }
             }
             deferred.map { it.await() }
         }
@@ -150,33 +334,45 @@ internal object ExtensionLoader {
      * contains the required feature flag before trying to load it.
      */
     fun loadAnimeExtensionFromPkgName(context: Context, pkgName: String): AnimeLoadResult {
-        val pkgInfo = try {
+        val privatePkg = privateExtensionPackageInfo(context, pkgName, MediaType.ANIME)
+        val installedPkg = try {
             context.packageManager.getPackageInfo(pkgName, PACKAGE_FLAGS)
         } catch (error: PackageManager.NameNotFoundException) {
-            // Unlikely, but the package may have been uninstalled at this point
-            Logger.log(error)
+            null
+        }
+        val isPrivate = privatePkg != null &&
+            (installedPkg == null || selectExtensionPackage(installedPkg, privatePkg) === privatePkg)
+        val pkgInfo = if (isPrivate) privatePkg else installedPkg
+        if (pkgInfo == null) {
+            Logger.log("Package $pkgName is not installed")
             return AnimeLoadResult.Error
         }
         if (!isPackageAnExtension(MediaType.ANIME, pkgInfo)) {
             Logger.log("Tried to load a package that wasn't a extension ($pkgName)")
             return AnimeLoadResult.Error
         }
-        return loadAnimeExtension(context, pkgName, pkgInfo)
+        return loadAnimeExtension(context, pkgName, pkgInfo, isPrivate)
     }
 
     fun loadMangaExtensionFromPkgName(context: Context, pkgName: String): MangaLoadResult {
-        val pkgInfo = try {
+        val privatePkg = privateExtensionPackageInfo(context, pkgName, MediaType.MANGA)
+        val installedPkg = try {
             context.packageManager.getPackageInfo(pkgName, PACKAGE_FLAGS)
         } catch (error: PackageManager.NameNotFoundException) {
-            // Unlikely, but the package may have been uninstalled at this point
-            Logger.log(error)
+            null
+        }
+        val isPrivate = privatePkg != null &&
+            (installedPkg == null || selectExtensionPackage(installedPkg, privatePkg) === privatePkg)
+        val pkgInfo = if (isPrivate) privatePkg else installedPkg
+        if (pkgInfo == null) {
+            Logger.log("Package $pkgName is not installed")
             return MangaLoadResult.Error
         }
         if (!isPackageAnExtension(MediaType.MANGA, pkgInfo)) {
             Logger.log("Tried to load a package that wasn't a extension ($pkgName)")
             return MangaLoadResult.Error
         }
-        return loadMangaExtension(context, pkgName, pkgInfo)
+        return loadMangaExtension(context, pkgName, pkgInfo, isPrivate)
     }
 
     fun loadNovelExtensionFromPkgName(context: Context, pkgName: String): NovelLoadResult {
@@ -204,16 +400,24 @@ internal object ExtensionLoader {
     private fun loadAnimeExtension(
         context: Context,
         pkgName: String,
-        pkgInfo: PackageInfo
+        pkgInfo: PackageInfo,
+        fromPrivate: Boolean = false
     ): AnimeLoadResult {
         val pkgManager = context.packageManager
 
-        val appInfo = try {
-            pkgManager.getApplicationInfo(pkgName, PackageManager.GET_META_DATA)
-        } catch (error: PackageManager.NameNotFoundException) {
-            // Unlikely, but the package may have been uninstalled at this point
-            Logger.log(error)
-            return AnimeLoadResult.Error
+        val appInfo = if (fromPrivate) {
+            val privateFile = File(getPrivateExtensionDir(context), "$pkgName.$PRIVATE_EXTENSION_EXTENSION")
+            val info = pkgInfo.applicationInfo ?: return AnimeLoadResult.Error
+            info.fixBasePaths(privateFile.absolutePath)
+            info
+        } else {
+            try {
+                pkgManager.getApplicationInfo(pkgName, PackageManager.GET_META_DATA)
+            } catch (error: PackageManager.NameNotFoundException) {
+                // Unlikely, but the package may have been uninstalled at this point
+                Logger.log(error)
+                return AnimeLoadResult.Error
+            }
         }
 
         val extName = pkgManager.getApplicationLabel(appInfo).toString().substringAfter("Aniyomi: ")
@@ -299,7 +503,7 @@ internal object ExtensionLoader {
             sources = sources,
             pkgFactory = appInfo.metaData.getString("$ANIME_PACKAGE$XX_METADATA_SOURCE_FACTORY"),
             isUnofficial = true,
-            icon = context.getApplicationIcon(pkgName),
+            icon = loadExtensionIcon(context, appInfo, pkgName, fromPrivate),
         )
         return AnimeLoadResult.Success(extension)
     }
@@ -307,16 +511,24 @@ internal object ExtensionLoader {
     private fun loadMangaExtension(
         context: Context,
         pkgName: String,
-        pkgInfo: PackageInfo
+        pkgInfo: PackageInfo,
+        fromPrivate: Boolean = false
     ): MangaLoadResult {
         val pkgManager = context.packageManager
 
-        val appInfo = try {
-            pkgManager.getApplicationInfo(pkgName, PackageManager.GET_META_DATA)
-        } catch (error: PackageManager.NameNotFoundException) {
-            // Unlikely, but the package may have been uninstalled at this point
-            Logger.log(error)
-            return MangaLoadResult.Error
+        val appInfo = if (fromPrivate) {
+            val privateFile = File(getPrivateExtensionDir(context), "$pkgName.$PRIVATE_EXTENSION_EXTENSION")
+            val info = pkgInfo.applicationInfo ?: return MangaLoadResult.Error
+            info.fixBasePaths(privateFile.absolutePath)
+            info
+        } else {
+            try {
+                pkgManager.getApplicationInfo(pkgName, PackageManager.GET_META_DATA)
+            } catch (error: PackageManager.NameNotFoundException) {
+                // Unlikely, but the package may have been uninstalled at this point
+                Logger.log(error)
+                return MangaLoadResult.Error
+            }
         }
 
         val extName =
@@ -403,7 +615,7 @@ internal object ExtensionLoader {
             sources = sources,
             pkgFactory = appInfo.metaData.getString("$MANGA_PACKAGE$XX_METADATA_SOURCE_FACTORY"),
             isUnofficial = true,
-            icon = context.getApplicationIcon(pkgName),
+            icon = loadExtensionIcon(context, appInfo, pkgName, fromPrivate),
         )
         return MangaLoadResult.Success(extension)
     }

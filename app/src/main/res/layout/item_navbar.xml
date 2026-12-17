@@ -1,50 +1,186 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/navbar_container"
     android:layout_width="match_parent"
-    android:layout_height="64dp"
+    android:layout_height="wrap_content"
     android:layout_gravity="bottom"
     android:layout_marginStart="16dp"
     android:layout_marginEnd="16dp"
-    android:layout_marginBottom="32dp"
-    android:background="@drawable/pill_background"
+    android:layout_marginBottom="20dp"
+    android:background="@drawable/bg_nav_pill"
     android:elevation="8dp"
-    android:visibility="gone">
+    android:paddingStart="6dp"
+    android:paddingTop="4dp"
+    android:paddingEnd="6dp"
+    android:paddingBottom="4dp"
+    android:visibility="gone"
+    tools:visibility="visible">
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="wrap_content"
         android:orientation="horizontal">
 
-        <ImageButton
-            android:id="@+id/nav_anime"
+        <FrameLayout
             android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="@android:color/transparent"
-            android:src="@drawable/ic_round_movie_filter_24"
-            android:scaleType="centerInside"
-            android:contentDescription="@string/anime" />
+            android:layout_height="wrap_content"
+            android:layout_weight="1">
 
-        <ImageButton
-            android:id="@+id/nav_home"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="@android:color/transparent"
-            android:src="@drawable/ic_round_home_24"
-            android:scaleType="centerInside"
-            android:contentDescription="@string/home" />
+            <LinearLayout
+                android:id="@+id/navHome"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@android:color/transparent"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp">
 
-        <ImageButton
-            android:id="@+id/nav_manga"
+                <ImageView
+                    android:id="@+id/navHomeIcon"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:contentDescription="@string/home"
+                    android:src="@drawable/ic_round_home_24" />
+
+                <TextView
+                    android:id="@+id/navHomeLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:fontFamily="@font/poppins_semi_bold"
+                    android:text="@string/home"
+                    android:textColor="@color/home_nav_inactive"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <FrameLayout
             android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:background="@android:color/transparent"
-            android:src="@drawable/ic_round_import_contacts_24"
-            android:scaleType="centerInside"
-            android:contentDescription="@string/manga" />
+            android:layout_height="wrap_content"
+            android:layout_weight="1">
+
+            <LinearLayout
+                android:id="@+id/navAnime"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@android:color/transparent"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp">
+
+                <ImageView
+                    android:id="@+id/navAnimeIcon"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:contentDescription="@string/anime"
+                    android:src="@drawable/ic_round_movie_filter_24" />
+
+                <TextView
+                    android:id="@+id/navAnimeLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:fontFamily="@font/poppins_semi_bold"
+                    android:text="@string/anime"
+                    android:textColor="@color/home_nav_inactive"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1">
+
+            <LinearLayout
+                android:id="@+id/navManga"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@android:color/transparent"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp">
+
+                <ImageView
+                    android:id="@+id/navMangaIcon"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:contentDescription="@string/manga"
+                    android:src="@drawable/ic_round_menu_book_24" />
+
+                <TextView
+                    android:id="@+id/navMangaLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:fontFamily="@font/poppins_semi_bold"
+                    android:text="@string/manga"
+                    android:textColor="@color/home_nav_inactive"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1">
+
+            <LinearLayout
+                android:id="@+id/navProfile"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@android:color/transparent"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp">
+
+                <FrameLayout
+                    android:layout_width="26dp"
+                    android:layout_height="24dp">
+
+                    <com.google.android.material.imageview.ShapeableImageView
+                        android:id="@+id/navProfileIcon"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_gravity="start|center_vertical"
+                        android:contentDescription="@string/profile"
+                        android:scaleType="centerCrop"
+                        app:shapeAppearanceOverlay="@style/CircularImageView"
+                        android:src="@drawable/ic_round_person_24" />
+
+                    <TextView
+                        android:id="@+id/navProfileBadge"
+                        android:layout_width="15dp"
+                        android:layout_height="15dp"
+                        android:layout_gravity="end|top"
+                        android:background="@drawable/notification_circle"
+                        android:fontFamily="@font/poppins_semi_bold"
+                        android:gravity="center"
+                        android:textColor="#F3F3F3"
+                        android:textSize="9sp"
+                        android:visibility="gone"
+                        tools:ignore="SmallSp"
+                        tools:text="4"
+                        tools:visibility="visible" />
+                </FrameLayout>
+
+                <TextView
+                    android:id="@+id/navProfileLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:fontFamily="@font/poppins_semi_bold"
+                    android:text="@string/profile"
+                    android:textColor="@color/home_nav_inactive"
+                    android:textSize="11sp" />
+            </LinearLayout>
+        </FrameLayout>
 
     </LinearLayout>
 

@@ -250,7 +250,7 @@ class AnimeExtensionManager(
      * @param pkgName The package name of the application to uninstall.
      */
     fun uninstallExtension(pkgName: String) {
-        installer.uninstallApk(pkgName)
+        installer.uninstallApk(pkgName, MediaType.ANIME)
     }
 
     /**

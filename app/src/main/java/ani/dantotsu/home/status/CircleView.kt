@@ -8,7 +8,8 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.util.AttributeSet
 import android.view.View
-import ani.dantotsu.getThemeColor
+import androidx.core.content.ContextCompat
+import ani.dantotsu.R
 
 class CircleView(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     private var parts: Int = 3
@@ -18,7 +19,7 @@ class CircleView(context: Context, attrs: AttributeSet?) : View(context, attrs) 
     private var booleanList = listOf<Boolean>()
     private val paint: Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 6f
+        strokeWidth = 4f
         strokeCap = Paint.Cap.ROUND
     }
 
@@ -33,14 +34,13 @@ class CircleView(context: Context, attrs: AttributeSet?) : View(context, attrs) 
         val totalAngle = 360f - totalGapAngle
 
 
-        val primaryColor = context.getThemeColor(com.google.android.material.R.attr.colorPrimary)
-        val secondColor = context.getThemeColor(com.google.android.material.R.attr.colorOnPrimary)
+        val ringColor = ContextCompat.getColor(context, R.color.home_accent)
 
         fun setColor(int: Int) {
             paint.color = if (int < booleanList.size && booleanList[int]) {
                 Color.GRAY
             } else {
-                if (isUser) secondColor else primaryColor
+                ringColor
             }
             canvas.drawPath(path, paint)
         }

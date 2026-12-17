@@ -4,24 +4,36 @@ plugins {
     id 'kotlinx-serialization'
     id 'org.jetbrains.kotlin.android'
     id 'com.google.devtools.ksp'
-    id 'org.jetbrains.kotlin.plugin.compose' version '2.2.20'
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.4.21'
 }
 
 def gitCommitHash = providers.exec {
     commandLine("git", "rev-parse", "--verify", "--short", "HEAD")
 }.standardOutput.asText.get().trim()
 
+// Release signing is optional. Pull requests from forks get no repository secrets,
+// so the build must still configure when the keystore values are missing or empty.
+def signingKeystorePath = System.getenv("KEYSTORE_PATH")
+def signingKeystorePassword = System.getenv("KEYSTORE_PASSWORD")
+def signingKeyAlias = System.getenv("KEY_ALIAS")
+def signingKeyPassword = System.getenv("KEY_PASSWORD")
+boolean canSignRelease = signingKeystorePath != null && !signingKeystorePath.trim().isEmpty() &&
+        new File(signingKeystorePath).length() > 0 &&
+        signingKeystorePassword != null && !signingKeystorePassword.isEmpty() &&
+        signingKeyAlias != null && !signingKeyAlias.isEmpty() &&
+        signingKeyPassword != null && !signingKeyPassword.isEmpty()
+
 android {
-    compileSdk 36
+    compileSdk 37
+    compileSdkMinor 0
 
     signingConfigs {
         release {
-            def keystorePath = System.getenv("KEYSTORE_PATH")
-            if (keystorePath != null) {
-                storeFile file(keystorePath)
-                storePassword System.getenv("KEYSTORE_PASSWORD") ?: error("KEYSTORE_PASSWORD not set")
-                keyAlias System.getenv("KEY_ALIAS") ?: error("KEY_ALIAS not set")
-                keyPassword System.getenv("KEY_PASSWORD") ?: error("KEY_PASSWORD not set")
+            if (canSignRelease) {
+                storeFile file(signingKeystorePath)
+                storePassword signingKeystorePassword
+                keyAlias signingKeyAlias
+                keyPassword signingKeyPassword
             }
         }
     }
@@ -32,7 +44,7 @@ android {
         targetSdk 36
         versionName "1.1.98"
         versionCode 100001980
-        signingConfig System.getenv("KEYSTORE_PATH") != null ? signingConfigs.release : signingConfigs.debug
+        signingConfig canSignRelease ? signingConfigs.release : signingConfigs.debug
 
     }
 
@@ -86,7 +98,7 @@ android {
     }
     kotlinOptions {
         jvmTarget = '17'
-        freeCompilerArgs = ["-Xcontext-receivers", "-Xmulti-platform"]
+        freeCompilerArgs = ["-Xcontext-parameters", "-Xmulti-platform"]
     }
     namespace 'ani.dantotsu'
     
@@ -111,6 +123,10 @@ android {
 }
 
 dependencies {
+
+    // Official Cloudstream plugin API (library module). Cloudstream .cs3 plugins link against
+    // these classes, so the same classes must be on our runtime classpath.
+    implementation 'com.github.recloudstream.cloudstream:library-android:4.9.1'
 
 //  FireBase
     googleImplementation platform('com.google.firebase:firebase-bom:33.0.0')

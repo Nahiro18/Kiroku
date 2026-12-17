@@ -8,6 +8,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import ani.dantotsu.BottomSheetDialogFragment
 import ani.dantotsu.R
@@ -89,6 +90,38 @@ class AddRepositoryBottomSheet : BottomSheetDialogFragment() {
             false
         )
         adapter.addAll(repositories.map { RepoItem(it, mediaType, ::onRepositoryRemoved) })
+
+        // Anime and manga extensions can be installed into the app's private storage.
+        // Novel extensions are not supported.
+        val showPrivateInstall = mediaType == MediaType.ANIME || mediaType == MediaType.MANGA
+        binding.privateInstallRow.isVisible = showPrivateInstall
+        if (showPrivateInstall) {
+            val isAnime = mediaType == MediaType.ANIME
+            binding.privateInstallTitle.setText(
+                if (isAnime) R.string.install_anime_extensions_privately
+                else R.string.install_manga_extensions_privately
+            )
+            binding.privateInstallDesc.setText(
+                if (isAnime) R.string.install_anime_extensions_privately_desc
+                else R.string.install_manga_extensions_privately_desc
+            )
+            val pref = if (isAnime) {
+                PrefName.InstallAnimeExtensionsPrivately
+            } else {
+                PrefName.InstallMangaExtensionsPrivately
+            }
+            binding.privateInstallSwitch.isChecked = PrefManager.getVal<Boolean>(pref)
+            binding.privateInstallSwitch.setOnCheckedChangeListener { _, checked ->
+                PrefManager.setVal(pref, checked)
+                CoroutineScope(Dispatchers.IO).launch {
+                    if (isAnime) {
+                        Injekt.get<AnimeExtensionManager>().findAvailableExtensions()
+                    } else {
+                        Injekt.get<MangaExtensionManager>().findAvailableExtensions()
+                    }
+                }
+            }
+        }
 
         binding.repositoryInput.hint = when (mediaType) {
             MediaType.ANIME -> getString(R.string.anime_add_repository)

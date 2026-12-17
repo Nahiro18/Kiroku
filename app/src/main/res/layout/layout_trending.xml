@@ -70,7 +70,8 @@
                         android:id="@+id/userAvatar"
                         android:layout_width="52dp"
                         android:layout_height="52dp"
-                        android:scaleType="center"
+                        android:scaleType="centerCrop"
+                        app:shapeAppearanceOverlay="@style/CircularImageView"
                         app:srcCompat="@drawable/ic_round_settings_24"
                         tools:ignore="ContentDescription,ImageContrastCheck" />
 

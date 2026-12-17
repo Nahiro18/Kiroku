@@ -32,7 +32,8 @@ object NovelSources : NovelReadSources() {
 
         combine(fromExtensions, fromLnReaderPlugins) { extensions, plugins ->
             val lnParsers = createParsersFromLnReaderPlugins(plugins, lnReaderPluginManager, lnReaderJsExecutor)
-            sortPinnedNovelSources(lnParsers, pinnedNovelSources) + Lazier(
+            sortPinnedNovelSources(createParsersFromExtensions(extensions), pinnedNovelSources) +
+                sortPinnedNovelSources(lnParsers, pinnedNovelSources) + Lazier(
                 { OfflineNovelParser() },
                 "Downloaded"
             )

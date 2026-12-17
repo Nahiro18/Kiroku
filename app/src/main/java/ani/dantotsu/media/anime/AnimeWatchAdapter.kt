@@ -1,13 +1,16 @@
 package ani.dantotsu.media.anime
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.ImageButton
 import android.widget.LinearLayout
+import androidx.appcompat.content.res.AppCompatResources
 import androidx.core.content.ContextCompat
 import androidx.core.content.ContextCompat.getString
 import androidx.core.content.ContextCompat.startActivity
@@ -139,8 +142,8 @@ class AnimeWatchAdapter(
             )
         )
         binding.mediaSourceTitle.isSelected = true
-        binding.mediaSource.setOnItemClickListener { _, _, i, _ ->
-            val real = visibleSources[i]
+
+        fun applySource(real: Int) {
             fragment.onSourceChange(real).apply {
                 binding.mediaSourceTitle.text = showUserText
                 showUserTextListener = { MainScope().launch { binding.mediaSourceTitle.text = it } }
@@ -153,6 +156,50 @@ class AnimeWatchAdapter(
             }
             subscribeButton(false)
             fragment.loadEpisodes(real, false)
+        }
+
+        // The source field opens the source sheet (icons, full names, check mark) instead of
+        // the small drop-down, which cut long names and showed no extension icon.
+        fun showSourcePicker() {
+            val ctx = fragment.requireContext()
+            val entries = visibleSources.map { index ->
+                val sourceName = watchSources.names[index]
+                val icon = (watchSources[index] as? DynamicAnimeParser)?.extension?.icon
+                    ?: AppCompatResources.getDrawable(
+                        ctx,
+                        if (sourceName == "Downloaded") R.drawable.ic_download_24
+                        else R.drawable.ic_round_source_24,
+                    )
+                ani.dantotsu.media.SourcePickerSheet.Entry(sourceName, icon)
+            }
+            if (entries.isEmpty()) return
+            ani.dantotsu.media.SourcePickerSheet.show(
+                ctx,
+                ctx.getString(R.string.source),
+                entries,
+                visibleSources.indexOf(source),
+            ) { picked ->
+                visibleSources.getOrNull(picked)?.let { applySource(it) }
+            }
+        }
+        // The whole pill opens the sheet, not only the end arrow. The text field would open
+        // its own drop-down, so it hands the tap to the pill instead.
+        binding.mediaSourceNameContainer.setOnClickListener {
+            autoSelect = false
+            showSourcePicker()
+        }
+        binding.mediaSourceNameContainer.setEndIconOnClickListener { showSourcePicker() }
+        @SuppressLint("ClickableViewAccessibility")
+        binding.mediaSource.setOnTouchListener { _, event ->
+            if (event.action == MotionEvent.ACTION_UP) {
+                binding.mediaSource.dismissDropDown()
+                binding.mediaSourceNameContainer.performClick()
+            }
+            true
+        }
+
+        binding.mediaSource.setOnItemClickListener { _, _, i, _ ->
+            visibleSources.getOrNull(i)?.let { applySource(it) }
         }
 
         binding.mediaSourceLanguage.setOnItemClickListener { _, _, i, _ ->
@@ -527,7 +574,6 @@ class AnimeWatchAdapter(
                         fragment.loadEpisodes(nextIndex, false)
                     }
                 }
-                binding.mediaSource.setOnClickListener { autoSelect = false }
             } else {
                 binding.sourceContinue.visibility = View.GONE
                 binding.sourceNotFound.visibility = View.GONE

@@ -37,8 +37,8 @@ import ani.dantotsu.media.Media
 import ani.dantotsu.media.MediaAdaptor
 import ani.dantotsu.media.MediaListViewActivity
 import ani.dantotsu.media.user.ListActivity
+import ani.dantotsu.profile.notification.NotificationActivity
 import ani.dantotsu.navBarHeight
-import ani.dantotsu.profile.ProfileActivity
 import ani.dantotsu.setSafeOnClickListener
 import ani.dantotsu.setSlideIn
 import ani.dantotsu.setSlideUp
@@ -86,16 +86,13 @@ class HomeFragment : Fragment() {
                 binding.homeUserName.text = Anilist.username
                 binding.homeUserEpisodesWatched.text = Anilist.episodesWatched.toString()
                 binding.homeUserChaptersRead.text = Anilist.chapterRead.toString()
-                binding.homeUserAvatar.loadImage(Anilist.avatar)
                 val bannerAnimations: Boolean = PrefManager.getVal(PrefName.BannerAnimations)
                 blurImage(
                     if (bannerAnimations) binding.homeUserBg else binding.homeUserBgNoKen,
                     Anilist.bg
                 )
                 binding.homeUserDataProgressBar.visibility = View.GONE
-                binding.homeNotificationCount.isVisible = Anilist.unreadNotificationCount > 0
-                        && PrefManager.getVal<Boolean>(PrefName.ShowNotificationRedDot) == true
-                binding.homeNotificationCount.text = Anilist.unreadNotificationCount.toString()
+                updateNotificationBadges()
 
 
                 binding.homeAnimeList.setOnClickListener {
@@ -115,7 +112,6 @@ class HomeFragment : Fragment() {
                     )
                 }
 
-                binding.homeUserAvatarContainer.startAnimation(setSlideUp())
                 binding.homeUserDataContainer.visibility = View.VISIBLE
                 binding.homeUserDataContainer.layoutAnimation =
                     LayoutAnimationController(setSlideUp(), 0.25f)
@@ -128,7 +124,8 @@ class HomeFragment : Fragment() {
                 snackString(currContext()?.getString(R.string.please_reload))
             }
         }
-        binding.homeUserAvatarContainer.setSafeOnClickListener {
+        binding.homeUserDataContainer.setOnLongClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             val isLiquidGlassTheme = PrefManager.getVal<String>(PrefName.Theme) == "LIQUID_GLASS"
             if (isLiquidGlassTheme) {
                 // Show Compose glass settings overlay
@@ -141,6 +138,14 @@ class HomeFragment : Fragment() {
                     "dialog"
                 )
             }
+            true
+        }
+        binding.homeNotificationButton.setSafeOnClickListener {
+            ContextCompat.startActivity(
+                requireContext(),
+                Intent(requireContext(), NotificationActivity::class.java),
+                null
+            )
         }
         binding.searchImageContainer.setSafeOnClickListener {
             SearchBottomSheet.newInstance().show(
@@ -148,17 +153,8 @@ class HomeFragment : Fragment() {
                 "search"
             )
         }
-        binding.homeUserAvatarContainer.setOnLongClickListener {
-            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            ContextCompat.startActivity(
-                requireContext(), Intent(requireContext(), ProfileActivity::class.java)
-                    .putExtra("userId", Anilist.userid), null
-            )
-            false
-        }
-
         binding.homeContainer.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-            bottomMargin = navBarHeight
+            bottomMargin = navBarHeight + (88 * resources.displayMetrics.density).toInt()
         }
         binding.homeUserBg.updateLayoutParams { height += statusBarHeight }
         binding.homeUserBgNoKen.updateLayoutParams { height += statusBarHeight }
@@ -437,8 +433,6 @@ class HomeFragment : Fragment() {
             }
         }
 
-        binding.homeUserAvatarContainer.startAnimation(setSlideUp())
-
         model.empty.observe(viewLifecycleOwner)
         {
             binding.homeDantotsuContainer.visibility = if (it == true) View.VISIBLE else View.GONE
@@ -529,12 +523,21 @@ class HomeFragment : Fragment() {
         }
     }
 
+    private fun updateNotificationBadges() {
+        val unread = Anilist.unreadNotificationCount
+        val show = unread > 0 && PrefManager.getVal<Boolean>(PrefName.ShowNotificationRedDot)
+        _binding?.let { b ->
+            b.homeNotificationCount.visibility = if (show) View.VISIBLE else View.GONE
+            b.homeNotificationCount.text = unread.toString()
+            b.homeNotificationBadge.visibility = if (show) View.VISIBLE else View.GONE
+            b.homeNotificationBadge.text = unread.toString()
+        }
+    }
+
     override fun onResume() {
         if (!model.loaded) Refresh.activity[1]!!.postValue(true)
         if (_binding != null) {
-            binding.homeNotificationCount.isVisible = Anilist.unreadNotificationCount > 0
-                    && PrefManager.getVal<Boolean>(PrefName.ShowNotificationRedDot) == true
-            binding.homeNotificationCount.text = Anilist.unreadNotificationCount.toString()
+            updateNotificationBadges()
         }
         super.onResume()
     }

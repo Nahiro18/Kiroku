@@ -34,6 +34,14 @@ enum class PrefName(val data: Pref) {
     AnimeExtensionRepos(Pref(Location.General, Set::class, setOf<String>())),
     MangaExtensionRepos(Pref(Location.General, Set::class, setOf<String>())),
     NovelExtensionRepos(Pref(Location.General, Set::class, setOf<String>())),
+    // Install anime extensions into the app's private storage, without the Android installer.
+    InstallAnimeExtensionsPrivately(Pref(Location.General, Boolean::class, false)),
+    InstallMangaExtensionsPrivately(Pref(Location.General, Boolean::class, false)),
+    // Which extension ecosystem the Extensions screen shows: "aniyomi" or "cloudstream".
+    ExtensionPlatform(Pref(Location.General, String::class, "aniyomi")),
+    CloudstreamExtensionRepos(Pref(Location.General, Set::class, setOf<String>())),
+    CloudstreamReposSeeded(Pref(Location.General, Boolean::class, false)),
+    CloudstreamInstalledPlugins(Pref(Location.General, String::class, "[]")),
     AnimeSourcesOrder(Pref(Location.General, List::class, listOf<String>())),
     MangaSourcesOrder(Pref(Location.General, List::class, listOf<String>())),
     SortedAnimeSH(Pref(Location.General, List::class, listOf<SearchHistory>())),

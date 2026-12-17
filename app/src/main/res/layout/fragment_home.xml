@@ -58,7 +58,10 @@
                         android:layout_gravity="bottom"
                         android:baselineAligned="false"
                         android:orientation="horizontal"
-                        android:padding="32dp">
+                        android:paddingStart="24dp"
+                        android:paddingTop="20dp"
+                        android:paddingEnd="24dp"
+                        android:paddingBottom="16dp">
 
                         <FrameLayout
                             android:layout_width="0dp"
@@ -78,11 +81,11 @@
                                     android:id="@+id/homeUserName"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginBottom="-4dp"
+                                    android:layout_marginBottom="2dp"
                                     android:fontFamily="@font/poppins_bold"
-                                    android:gravity="center"
+                                    android:gravity="start"
                                     android:text="@string/username"
-                                    android:textSize="16sp" />
+                                    android:textSize="20sp" />
 
                                 <LinearLayout
                                     android:layout_width="match_parent"
@@ -104,7 +107,7 @@
                                         android:layout_height="wrap_content"
                                         android:layout_marginStart="4dp"
                                         android:fontFamily="@font/poppins_bold"
-                                        android:textColor="?attr/colorPrimaryVariant"
+                                        android:textColor="@color/home_accent"
                                         android:textSize="12sp" />
                                 </LinearLayout>
 
@@ -128,7 +131,7 @@
                                         android:layout_height="wrap_content"
                                         android:layout_marginStart="4dp"
                                         android:fontFamily="@font/poppins_bold"
-                                        android:textColor="?attr/colorPrimaryVariant"
+                                        android:textColor="@color/home_accent"
                                         android:textSize="12sp" />
                                 </LinearLayout>
 
@@ -153,26 +156,71 @@
 
                             <com.google.android.material.card.MaterialCardView
                                 android:id="@+id/searchImageContainer"
-                                android:layout_width="52dp"
-                                android:layout_height="52dp"
-                                android:layout_marginTop="4dp"
-                                android:backgroundTint="@color/nav_bg_inv"
-                                android:scaleX="0.96"
-                                android:scaleY="0.96"
-                                app:cardCornerRadius="26dp">
+                                android:layout_width="44dp"
+                                android:layout_height="44dp"
+                                android:layout_marginTop="2dp"
+                                app:cardBackgroundColor="@color/home_glass_surface"
+                                app:cardCornerRadius="22dp"
+                                app:cardElevation="0dp"
+                                app:strokeColor="@color/home_glass_border"
+                                app:strokeWidth="1dp">
 
                                 <com.google.android.material.imageview.ShapeableImageView
                                     android:id="@+id/searchImage"
-                                    android:layout_width="52dp"
-                                    android:layout_height="52dp"
-                                    android:scaleType="center"
-                                    android:scaleX="1.2"
-                                    android:scaleY="1.2"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="match_parent"
+                                    android:padding="11dp"
+                                    android:scaleType="fitCenter"
                                     android:tint="@color/bg_white"
                                     app:srcCompat="@drawable/ic_round_search_24"
                                     tools:ignore="ContentDescription,ImageContrastCheck" />
 
                             </com.google.android.material.card.MaterialCardView>
+
+                        </FrameLayout>
+
+                        <FrameLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content">
+
+                            <com.google.android.material.card.MaterialCardView
+                                android:id="@+id/homeNotificationButton"
+                                android:layout_width="44dp"
+                                android:layout_height="44dp"
+                                android:layout_marginTop="2dp"
+                                app:cardBackgroundColor="@color/home_glass_surface"
+                                app:cardCornerRadius="22dp"
+                                app:cardElevation="0dp"
+                                app:strokeColor="@color/home_glass_border"
+                                app:strokeWidth="1dp">
+
+                                <ImageView
+                                    android:id="@+id/homeNotificationIcon"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="match_parent"
+                                    android:contentDescription="@string/notifications"
+                                    android:padding="11dp"
+                                    android:scaleType="fitCenter"
+                                    android:src="@drawable/ic_round_notifications_none_24"
+                                    android:tint="@color/bg_white" />
+
+                            </com.google.android.material.card.MaterialCardView>
+
+                            <TextView
+                                android:id="@+id/homeNotificationBadge"
+                                android:layout_width="18dp"
+                                android:layout_height="18dp"
+                                android:layout_gravity="end|top"
+                                android:layout_marginTop="1dp"
+                                android:layout_marginEnd="1dp"
+                                android:background="@drawable/notification_circle"
+                                android:fontFamily="@font/poppins_semi_bold"
+                                android:gravity="center"
+                                android:textColor="#F3F3F3"
+                                android:textSize="10sp"
+                                android:visibility="gone"
+                                tools:ignore="SmallSp"
+                                tools:text="4" />
 
                         </FrameLayout>
 
@@ -188,6 +236,7 @@
                                 android:id="@+id/homeUserAvatarContainer"
                                 android:layout_width="52dp"
                                 android:layout_height="52dp"
+                                android:visibility="gone"
                                 android:layout_gravity="center"
                                 android:layout_marginTop="4dp"
                                 android:backgroundTint="@color/nav_bg_inv"
@@ -236,11 +285,14 @@
                         <com.google.android.material.card.MaterialCardView
                             android:id="@+id/homeAnimeList"
                             android:layout_width="match_parent"
-                            android:layout_height="72dp"
+                            android:layout_height="80dp"
                             android:layout_margin="8dp"
                             android:visibility="invisible"
-                            app:boxStrokeColor="@color/text_input_layout_stroke_color"
-                            app:cardCornerRadius="16dp"
+                            app:cardBackgroundColor="@color/home_nav_surface"
+                            app:cardCornerRadius="22dp"
+                            app:cardElevation="0dp"
+                            app:strokeColor="@color/home_glass_border"
+                            app:strokeWidth="1dp"
                             app:layout_constrainedWidth="true"
                             app:layout_constraintBottom_toBottomOf="parent"
                             app:layout_constraintEnd_toStartOf="@+id/homeMangaList"
@@ -264,38 +316,66 @@
                                 android:background="@color/bg_black" />
 
                             <LinearLayout
-                                android:layout_width="wrap_content"
+                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_gravity="center"
-                                android:orientation="vertical">
+                                android:layout_gravity="center_vertical"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal"
+                                android:paddingStart="14dp"
+                                android:paddingEnd="12dp">
 
-                                <TextView
-                                    android:layout_width="wrap_content"
+                                <ImageView
+                                    android:layout_width="20dp"
+                                    android:layout_height="20dp"
+                                    android:src="@drawable/ic_round_play_arrow_24"
+                                    android:tint="@color/bg_white"
+                                    tools:ignore="ContentDescription" />
+
+                                <LinearLayout
+                                    android:layout_width="0dp"
                                     android:layout_height="wrap_content"
-                                    android:layout_gravity="center"
-                                    android:fontFamily="@font/poppins_bold"
-                                    android:text="@string/anime_list"
-                                    android:textAllCaps="true"
-                                    android:textColor="@color/bg_white"
-                                    android:textSize="16sp" />
+                                    android:layout_marginStart="8dp"
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
 
-                                <View
-                                    android:layout_width="64dp"
-                                    android:layout_height="2dp"
-                                    android:layout_gravity="center"
-                                    android:background="?attr/colorPrimary" />
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:fontFamily="@font/poppins_bold"
+                                        android:maxLines="1"
+                                        android:text="@string/anime_list"
+                                        android:textAllCaps="true"
+                                        android:textColor="@color/bg_white"
+                                        android:textSize="15sp" />
+
+                                    <View
+                                        android:layout_width="56dp"
+                                        android:layout_height="2dp"
+                                        android:layout_marginTop="3dp"
+                                        android:background="@color/home_accent" />
+                                </LinearLayout>
+
+                                <ImageView
+                                    android:layout_width="20dp"
+                                    android:layout_height="20dp"
+                                    android:src="@drawable/ic_round_chevron_right_24"
+                                    android:tint="@color/bg_white"
+                                    tools:ignore="ContentDescription" />
                             </LinearLayout>
                         </com.google.android.material.card.MaterialCardView>
 
                         <com.google.android.material.card.MaterialCardView
                             android:id="@+id/homeMangaList"
                             android:layout_width="match_parent"
-                            android:layout_height="72dp"
+                            android:layout_height="80dp"
                             android:layout_margin="8dp"
                             android:layout_marginBottom="16dp"
                             android:visibility="invisible"
-                            app:boxStrokeColor="@color/text_input_layout_stroke_color"
-                            app:cardCornerRadius="16dp"
+                            app:cardBackgroundColor="@color/home_nav_surface"
+                            app:cardCornerRadius="22dp"
+                            app:cardElevation="0dp"
+                            app:strokeColor="@color/home_glass_border"
+                            app:strokeWidth="1dp"
                             app:layout_constrainedWidth="true"
                             app:layout_constraintBottom_toBottomOf="parent"
                             app:layout_constraintEnd_toEndOf="parent"
@@ -319,26 +399,51 @@
                                 android:background="@color/bg_black" />
 
                             <LinearLayout
-                                android:layout_width="wrap_content"
+                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_gravity="center"
-                                android:orientation="vertical">
+                                android:layout_gravity="center_vertical"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal"
+                                android:paddingStart="14dp"
+                                android:paddingEnd="12dp">
 
-                                <TextView
-                                    android:layout_width="wrap_content"
+                                <ImageView
+                                    android:layout_width="20dp"
+                                    android:layout_height="20dp"
+                                    android:src="@drawable/ic_round_menu_book_24"
+                                    android:tint="@color/bg_white"
+                                    tools:ignore="ContentDescription" />
+
+                                <LinearLayout
+                                    android:layout_width="0dp"
                                     android:layout_height="wrap_content"
-                                    android:layout_gravity="center"
-                                    android:fontFamily="@font/poppins_bold"
-                                    android:text="@string/manga_list"
-                                    android:textAllCaps="true"
-                                    android:textColor="@color/bg_white"
-                                    android:textSize="16sp" />
+                                    android:layout_marginStart="8dp"
+                                    android:layout_weight="1"
+                                    android:orientation="vertical">
 
-                                <View
-                                    android:layout_width="64dp"
-                                    android:layout_height="2dp"
-                                    android:layout_gravity="center"
-                                    android:background="?attr/colorPrimary" />
+                                    <TextView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:fontFamily="@font/poppins_bold"
+                                        android:maxLines="1"
+                                        android:text="@string/manga_list"
+                                        android:textAllCaps="true"
+                                        android:textColor="@color/bg_white"
+                                        android:textSize="15sp" />
+
+                                    <View
+                                        android:layout_width="56dp"
+                                        android:layout_height="2dp"
+                                        android:layout_marginTop="3dp"
+                                        android:background="@color/home_accent" />
+                                </LinearLayout>
+
+                                <ImageView
+                                    android:layout_width="20dp"
+                                    android:layout_height="20dp"
+                                    android:src="@drawable/ic_round_chevron_right_24"
+                                    android:tint="@color/bg_white"
+                                    tools:ignore="ContentDescription" />
                             </LinearLayout>
 
                         </com.google.android.material.card.MaterialCardView>
@@ -368,8 +473,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:clipToPadding="false"
-                    android:paddingStart="20dp"
-                    android:paddingEnd="20dp"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
                     android:requiresFadingEdge="horizontal"
                     tools:itemCount="4"
                     tools:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
@@ -397,19 +502,22 @@
                         android:layout_marginStart="24dp"
                         android:layout_weight="1"
                         android:fontFamily="@font/poppins_bold"
-                        android:padding="8dp"
+                        android:gravity="center_vertical"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="8dp"
                         android:text="@string/hidden"
-                        android:textSize="16sp" />
+                        android:textSize="20sp" />
 
                     <ImageView
                         android:id="@+id/homeHiddenItemsMore"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_gravity="center_vertical"
                         android:layout_marginEnd="16dp"
-                        android:fontFamily="@font/poppins_bold"
-                        android:padding="8dp"
-                        android:src="@drawable/arrow_mark"
-                        android:textSize="16sp"
+                        android:background="@drawable/bg_circle_button"
+                        android:padding="9dp"
+                        android:src="@drawable/ic_round_chevron_right_24"
+                        android:tint="@color/bg_white"
                         tools:ignore="ContentDescription" />
                 </LinearLayout>
 
@@ -447,19 +555,22 @@
                         android:layout_marginStart="24dp"
                         android:layout_weight="1"
                         android:fontFamily="@font/poppins_bold"
-                        android:padding="8dp"
+                        android:gravity="center_vertical"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="8dp"
                         android:text="@string/continue_watching"
-                        android:textSize="16sp" />
+                        android:textSize="20sp" />
 
                     <ImageView
                         android:id="@+id/homeContinueWatchMore"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_gravity="center_vertical"
                         android:layout_marginEnd="16dp"
-                        android:fontFamily="@font/poppins_bold"
-                        android:padding="8dp"
-                        android:src="@drawable/arrow_mark"
-                        android:textSize="16sp"
+                        android:background="@drawable/bg_circle_button"
+                        android:padding="9dp"
+                        android:src="@drawable/ic_round_chevron_right_24"
+                        android:tint="@color/bg_white"
                         tools:ignore="ContentDescription" />
                 </LinearLayout>
 
@@ -542,19 +653,22 @@
                         android:layout_marginStart="24dp"
                         android:layout_weight="1"
                         android:fontFamily="@font/poppins_bold"
-                        android:padding="8dp"
+                        android:gravity="center_vertical"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="8dp"
                         android:text="@string/fav_anime"
-                        android:textSize="16sp" />
+                        android:textSize="20sp" />
 
                     <ImageView
                         android:id="@+id/homeFavAnimeMore"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_gravity="center_vertical"
                         android:layout_marginEnd="16dp"
-                        android:fontFamily="@font/poppins_bold"
-                        android:padding="8dp"
-                        android:src="@drawable/arrow_mark"
-                        android:textSize="16sp"
+                        android:background="@drawable/bg_circle_button"
+                        android:padding="9dp"
+                        android:src="@drawable/ic_round_chevron_right_24"
+                        android:tint="@color/bg_white"
                         tools:ignore="ContentDescription" />
                 </LinearLayout>
 
@@ -635,19 +749,22 @@
                         android:layout_marginStart="24dp"
                         android:layout_weight="1"
                         android:fontFamily="@font/poppins_bold"
-                        android:padding="8dp"
+                        android:gravity="center_vertical"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="8dp"
                         android:text="@string/planned_anime"
-                        android:textSize="16sp" />
+                        android:textSize="20sp" />
 
                     <ImageView
                         android:id="@+id/homePlannedAnimeMore"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_gravity="center_vertical"
                         android:layout_marginEnd="16dp"
-                        android:fontFamily="@font/poppins_bold"
-                        android:padding="8dp"
-                        android:src="@drawable/arrow_mark"
-                        android:textSize="16sp"
+                        android:background="@drawable/bg_circle_button"
+                        android:padding="9dp"
+                        android:src="@drawable/ic_round_chevron_right_24"
+                        android:tint="@color/bg_white"
                         tools:ignore="ContentDescription" />
                 </LinearLayout>
 
@@ -732,19 +849,22 @@
                         android:layout_marginStart="24dp"
                         android:layout_weight="1"
                         android:fontFamily="@font/poppins_bold"
-                        android:padding="8dp"
+                        android:gravity="center_vertical"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="8dp"
                         android:text="@string/continue_reading"
-                        android:textSize="16sp" />
+                        android:textSize="20sp" />
 
                     <ImageView
                         android:id="@+id/homeContinueReadMore"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_gravity="center_vertical"
                         android:layout_marginEnd="16dp"
-                        android:fontFamily="@font/poppins_bold"
-                        android:padding="8dp"
-                        android:src="@drawable/arrow_mark"
-                        android:textSize="16sp"
+                        android:background="@drawable/bg_circle_button"
+                        android:padding="9dp"
+                        android:src="@drawable/ic_round_chevron_right_24"
+                        android:tint="@color/bg_white"
                         tools:ignore="ContentDescription" />
                 </LinearLayout>
 
@@ -827,19 +947,22 @@
                         android:layout_marginStart="24dp"
                         android:layout_weight="1"
                         android:fontFamily="@font/poppins_bold"
-                        android:padding="8dp"
+                        android:gravity="center_vertical"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="8dp"
                         android:text="@string/fav_manga"
-                        android:textSize="16sp" />
+                        android:textSize="20sp" />
 
                     <ImageView
                         android:id="@+id/homeFavMangaMore"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_gravity="center_vertical"
                         android:layout_marginEnd="16dp"
-                        android:fontFamily="@font/poppins_bold"
-                        android:padding="8dp"
-                        android:src="@drawable/arrow_mark"
-                        android:textSize="16sp"
+                        android:background="@drawable/bg_circle_button"
+                        android:padding="9dp"
+                        android:src="@drawable/ic_round_chevron_right_24"
+                        android:tint="@color/bg_white"
                         tools:ignore="ContentDescription" />
                 </LinearLayout>
 
@@ -919,20 +1042,22 @@
                         android:layout_marginStart="24dp"
                         android:layout_weight="1"
                         android:fontFamily="@font/poppins_bold"
-                        android:padding="8dp"
+                        android:gravity="center_vertical"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="8dp"
                         android:text="@string/planned_manga"
-                        android:textSize="16sp" />
+                        android:textSize="20sp" />
 
                     <ImageView
                         android:id="@+id/homePlannedMangaMore"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_gravity="center_vertical"
                         android:layout_marginEnd="16dp"
-                        android:fontFamily="@font/poppins_bold"
-                        android:padding="8dp"
-                        android:src="@drawable/arrow_mark"
-
-                        android:textSize="16sp"
+                        android:background="@drawable/bg_circle_button"
+                        android:padding="9dp"
+                        android:src="@drawable/ic_round_chevron_right_24"
+                        android:tint="@color/bg_white"
                         tools:ignore="ContentDescription" />
                 </LinearLayout>
 
@@ -1016,19 +1141,22 @@
                         android:layout_marginStart="24dp"
                         android:layout_weight="1"
                         android:fontFamily="@font/poppins_bold"
-                        android:padding="8dp"
+                        android:gravity="center_vertical"
+                        android:paddingTop="8dp"
+                        android:paddingBottom="8dp"
                         android:text="@string/recommended"
-                        android:textSize="16sp" />
+                        android:textSize="20sp" />
 
                     <ImageView
                         android:id="@+id/homeRecommendedMore"
-                        android:layout_width="wrap_content"
-                        android:layout_height="match_parent"
+                        android:layout_width="40dp"
+                        android:layout_height="40dp"
+                        android:layout_gravity="center_vertical"
                         android:layout_marginEnd="16dp"
-                        android:fontFamily="@font/poppins_bold"
-                        android:padding="8dp"
-                        android:src="@drawable/arrow_mark"
-                        android:textSize="16sp"
+                        android:background="@drawable/bg_circle_button"
+                        android:padding="9dp"
+                        android:src="@drawable/ic_round_chevron_right_24"
+                        android:tint="@color/bg_white"
                         tools:ignore="ContentDescription" />
                 </LinearLayout>
 

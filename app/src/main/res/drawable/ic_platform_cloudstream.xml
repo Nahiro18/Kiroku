@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Cloudstream cloud logo: a blue cloud with three shaded lobes. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- Flat base of the cloud -->
+    <path
+        android:fillColor="#1F5CE6"
+        android:pathData="M8,24h32v10h-32z" />
+
+    <!-- Left lobe -->
+    <path
+        android:fillColor="#3D7DEA"
+        android:pathData="M15,16a8,8 0 1,0 0.01,0z" />
+
+    <!-- Top lobe -->
+    <path
+        android:fillColor="#1F5CE6"
+        android:pathData="M24,8a10,10 0 1,0 0.01,0z" />
+
+    <!-- Right lobe -->
+    <path
+        android:fillColor="#1A0FC9"
+        android:pathData="M33,16a8,8 0 1,0 0.01,0z" />
+</vector>

@@ -67,7 +67,28 @@ class NovelExtensionManager(private val context: Context) {
 
     private val _availableNovelExtensionsFlow =
         MutableStateFlow(emptyList<NovelExtension.Available>())
-    val availableExtensionsFlow = _availableNovelExtensionsFlow.asStateFlow()
+
+    /**
+     * APK extensions plus the LNReader JavaScript plugins. The plugins come from the LNReader
+     * index, so they can be installed from the Novel tab like any other novel extension.
+     */
+    val availableExtensionsFlow = combine(
+        _availableNovelExtensionsFlow,
+        lnReaderPluginManager.availablePlugins
+    ) { apkExtensions, plugins ->
+        apkExtensions + plugins.map { plugin ->
+            NovelExtension.Available(
+                name = plugin.name,
+                pkgName = "lnreader.plugin.${plugin.id}",
+                versionName = plugin.version,
+                versionCode = 1,
+                repository = "LNReader",
+                sources = emptyList(),
+                iconUrl = plugin.iconUrl,
+                apkName = plugin.url
+            )
+        }
+    }.stateIn(CoroutineScope(Dispatchers.IO), SharingStarted.Eagerly, emptyList())
 
     private var availableNovelExtensionsSourcesData: Map<Long, NovelSourceData> = emptyMap()
 
@@ -99,6 +120,8 @@ class NovelExtensionManager(private val context: Context) {
      * Finds the available manga extensions in the [api] and updates [availableExtensions].
      */
     suspend fun findAvailableExtensions() {
+        // Refresh the LNReader plugin index too, so its plugins show up in the available list.
+        runCatching { lnReaderPluginManager.fetchAvailablePlugins() }
         val extensions: List<NovelExtension.Available> = try {
             api.findNovelExtensions()
         } catch (e: Exception) {

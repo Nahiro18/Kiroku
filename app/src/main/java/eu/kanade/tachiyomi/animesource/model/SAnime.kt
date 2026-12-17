@@ -89,3 +89,9 @@ interface SAnime : Serializable {
         private const val serialVersionUID = 1L
     }
 }
+
+@Suppress("UNUSED")
+class SAnimeEpisodeUpdate(val anime: SAnime, val episodes: List<SEpisode>)
+
+@Suppress("UNUSED")
+class SAnimeSeasonUpdate(val anime: SAnime, val seasons: List<SAnime>)
