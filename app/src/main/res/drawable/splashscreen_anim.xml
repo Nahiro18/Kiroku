@@ -18,8 +18,8 @@
                 android:name="group"
                 android:pivotX="377.5"
                 android:pivotY="391"
-                android:scaleX="8"
-                android:scaleY="8">
+                android:scaleX="1"
+                android:scaleY="1">
                 <group
                     android:name="logo"
                     android:translateX="183.49"
@@ -63,20 +63,20 @@
             </group>
         </vector>
     </aapt:attr>
-    <target android:name="group">
+<target android:name="group">
         <aapt:attr name="android:animation">
             <set>
                 <objectAnimator
                     android:propertyName="scaleX"
-                    android:duration="700"
-                    android:valueFrom="8"
+                    android:duration="350"
+                    android:valueFrom="4"
                     android:valueTo="1"
                     android:valueType="floatType"
                     android:interpolator="@android:anim/accelerate_decelerate_interpolator" />
                 <objectAnimator
                     android:propertyName="scaleY"
-                    android:duration="700"
-                    android:valueFrom="8"
+                    android:duration="350"
+                    android:valueFrom="4"
                     android:valueTo="1"
                     android:valueType="floatType"
                     android:interpolator="@android:anim/accelerate_decelerate_interpolator" />
@@ -88,8 +88,8 @@
             <set>
                 <objectAnimator
                     android:propertyName="rotation"
-                    android:startOffset="100"
-                    android:duration="600"
+                    android:startOffset="70"
+                    android:duration="300"
                     android:valueFrom="25"
                     android:valueTo="0"
                     android:valueType="floatType"

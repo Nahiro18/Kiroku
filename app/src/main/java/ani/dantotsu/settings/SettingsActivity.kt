@@ -1,6 +1,7 @@
 package ani.dantotsu.settings
 
 import android.content.Intent
+import android.graphics.Outline
 import android.graphics.drawable.Animatable
 import android.os.Build.BRAND
 import android.os.Build.DEVICE
@@ -9,7 +10,9 @@ import android.os.Build.VERSION.CODENAME
 import android.os.Build.VERSION.RELEASE
 import android.os.Build.VERSION.SDK_INT
 import android.os.Bundle
+import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import androidx.activity.addCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.updateLayoutParams
@@ -188,7 +191,7 @@ class SettingsActivity : AppCompatActivity() {
             }
 
             if (!BuildConfig.FLAVOR.contains("fdroid")) {
-                settingsLogo.setOnLongClickListener {
+                settingsLogoContainer.setOnLongClickListener {
                     lifecycleScope.launch(Dispatchers.IO) {
                         AppUpdater.check(this@SettingsActivity, true)
                     }
@@ -210,19 +213,29 @@ class SettingsActivity : AppCompatActivity() {
             var splashJob: kotlinx.coroutines.Job? = null
             fun playSplashAnimation() {
                 splashJob?.cancel()
-                (settingsLogo.drawable as? Animatable)?.start()
+                (settingsLogo.drawable as? Animatable)?.apply {
+                    stop()
+                    start()
+                }
                 splashJob = lifecycleScope.launch(Dispatchers.IO) {
-                    delay(2000)
+                    delay(650)
                     runOnUiThread {
                         (settingsLogo.drawable as? Animatable)?.stop()
                     }
                 }
             }
 
+            settingsLogoContainer.clipToOutline = true
+            settingsLogoContainer.outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setOval(0, 0, view.width, view.height)
+                }
+            }
+
             playSplashAnimation()
             val array = resources.getStringArray(R.array.tips)
 
-            settingsLogo.setSafeOnClickListener {
+            settingsLogoContainer.setSafeOnClickListener {
                 cursedCounter++
                 playSplashAnimation()
                 if (cursedCounter % 16 == 0) {
